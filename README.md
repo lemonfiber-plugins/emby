@@ -13,7 +13,7 @@ Two services, declared in [`plugin.toml`](plugin.toml).
 | Service | Image | What it is |
 | --- | --- | --- |
 | `emby` | `docker.io/emby/embyserver`, `4.10.2.0`, by digest | Emby Server itself. It answers other services in its own API, which the manifest declares as `native = "emby"`, on port 8096 inside the stack's network. |
-| `emby-adapter` | `ghcr.io/lemonfiber/emby-adapter`, by digest | The adapter. It speaks lemonfiber's `media.serve@1` and `identity.source@1` contracts on port 8080 and asks `emby` for every answer. |
+| `emby-adapter` | `ghcr.io/lemonfiber-plugins/emby`, by digest | The adapter. It speaks lemonfiber's `media.serve@1` and `identity.source@1` contracts on port 8080 and asks `emby` for every answer. |
 
 Neither service publishes a port to the household. `emby` publishes 8097 on this
 machine's loopback, and lemonfiber reaches the adapter on the loopback at a port
@@ -110,9 +110,9 @@ neither registers a webhook nor says whether Premiere is active.
 ## Install
 
 ```sh
-git clone https://github.com/lemonfiber/plugin-emby
-lemonfiber plugin install ./plugin-emby --dry-run
-lemonfiber plugin install ./plugin-emby
+git clone https://github.com/lemonfiber-plugins/emby
+lemonfiber plugin install ./emby --dry-run
+lemonfiber plugin install ./emby
 ```
 
 `--dry-run` settles everything a real install settles and writes nothing.
