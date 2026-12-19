@@ -1,13 +1,13 @@
 {
-  "recorded_from": "docker.io/emby/embyserver@sha256:dc1c7bec1c086358274f5ec363f26d829593e05d566f75fb74c214d9a6e74202",
+  "recorded_from": "docker.io/emby/embyserver@sha256:8f964578c2812858af210cd4e126a7e0ccf9d052e9c80b50424d4222447512af",
   "note": "When each account was last offered: the latest of its making, which the account carries, and what Emby recorded happening, each account named by its id.",
   "request": {"method": "POST", "path": "/lemonfiber/identity.source/v1/when_invited", "accept": "application/json"},
   "response": {
     "status": 200,
     "headers": {"content-type": "application/json"},
     "json": [
-      {"at": 1797102074, "member": "<redacted>"},
-      {"at": 1797102075, "member": "<redacted>"}
+      {"at": 1797673416, "member": "<redacted>"},
+      {"at": 1797673417, "member": "<redacted>"}
     ]
   }
 }

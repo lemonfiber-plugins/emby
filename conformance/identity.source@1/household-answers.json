@@ -1,5 +1,5 @@
 {
-  "recorded_from": "docker.io/emby/embyserver@sha256:dc1c7bec1c086358274f5ec363f26d829593e05d566f75fb74c214d9a6e74202",
+  "recorded_from": "docker.io/emby/embyserver@sha256:8f964578c2812858af210cd4e126a7e0ccf9d052e9c80b50424d4222447512af",
   "note": "The household right after the first run: the administrator alone.",
   "request": {"method": "POST", "path": "/lemonfiber/identity.source/v1/household", "accept": "application/json"},
   "response": {
@@ -17,7 +17,7 @@
         },
         "claimed": true,
         "id": "<redacted>",
-        "last_seen": 1797102075,
+        "last_seen": 1797673417,
         "name": "admin"
       }
     ]
