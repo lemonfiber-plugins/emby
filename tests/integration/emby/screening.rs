@@ -123,6 +123,17 @@ async fn emby_opens_no_session_for_a_member_s_device_and_is_not_asked() {
 }
 
 #[tokio::test]
+async fn a_code_another_device_shows_is_answered_unsupported_and_emby_is_not_asked() {
+    let fake = Fake::silent();
+    let emby = reader(&fake);
+    assert!(matches!(
+        emby.approve_code(MEMBER, "123456").await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("approves no code")
+    ));
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
 async fn a_film_is_read_as_one_member_may_see_it() {
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
