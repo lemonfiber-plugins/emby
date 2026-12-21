@@ -1,0 +1,10 @@
+{
+  "recorded_from": "docker.io/emby/embyserver@sha256:8f964578c2812858af210cd4e126a7e0ccf9d052e9c80b50424d4222447512af",
+  "note": "This adapter approves no code another device shows on Emby, so it answers unsupported and asks Emby nothing.",
+  "request": {"method": "POST", "path": "/lemonfiber/media.serve/v1/approve_code", "accept": "application/json"},
+  "response": {
+    "status": 500,
+    "headers": {"content-type": "application/problem+json"},
+    "json": {"detail": "This adapter approves no code another device shows on Emby, and declares no media.serve minor holding it", "type": "unsupported"}
+  }
+}

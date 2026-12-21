@@ -17,6 +17,9 @@ pub(super) const ABSENT: u16 = 404;
 
 const DETAILED: &str = "Overview,Genres,OfficialRating,PremiereDate,ProductionYear,ProviderIds";
 
+const NO_CODES: &str =
+    "This adapter approves no code another device shows on Emby, and declares no media.serve minor holding it";
+
 #[derive(serde::Deserialize)]
 struct DetailResource {
     #[serde(flatten)]
@@ -131,6 +134,10 @@ impl Screening for Emby {
             .as_admin(Method::Delete, &format!("/Devices?{asked}"), None)
             .await?;
         self.endpoint.expect_success(&response)
+    }
+
+    async fn approve_code(&self, _member: &str, _code: &str) -> Result<bool, Failure> {
+        Err(Self::unsupported(NO_CODES))
     }
 }
 

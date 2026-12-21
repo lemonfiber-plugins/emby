@@ -173,14 +173,29 @@ async fn every_case_of_every_contract_spoken_is_recorded_and_read_as_the_core_re
     let mut faults = Vec::new();
     for capability in lemonfiber_contract::capabilities::all() {
         let named = lemonfiber_contract::spoken(capability.name, capability.major);
-        if !spoken.contains(&named) {
+        let Some(declared) =
+            lemonfiber_contract::declared_minor(&spoken, capability.name, capability.major)
+        else {
             continue;
-        }
-        for case in filed(&capability, &filing) {
-            let path = root()
+        };
+        let recording_of = |case: &str| {
+            root()
                 .join("conformance")
                 .join(&named)
-                .join(format!("{}.json", case.case));
+                .join(format!("{case}.json"))
+        };
+        let cases = filed(&capability, &filing);
+        let recorded = cases
+            .iter()
+            .filter(|case| recording_of(&case.case).exists())
+            .map(|case| case.since)
+            .max()
+            .unwrap_or_default();
+        for case in cases
+            .into_iter()
+            .filter(|case| case.since <= declared.max(recorded))
+        {
+            let path = recording_of(&case.case);
             let recording = match read(&path) {
                 Ok(recording) => recording,
                 Err(why) => {
