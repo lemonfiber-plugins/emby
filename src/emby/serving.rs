@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use super::{keys, Emby};
+use super::{keys, Emby, Family};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
     Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer,
@@ -19,31 +19,31 @@ const NO_OUTSIDE: &str = "No outside service holds the accounts of an Emby set u
 #[async_trait]
 impl Fronted for Emby {
     async fn known_proxies(&self) -> Result<Vec<String>, Failure> {
-        Err(Self::unsupported(NO_PROXIES))
+        Err(Family::unsupported(NO_PROXIES))
     }
 
     async fn trust_only(&self, _address: &str) -> Result<(), Failure> {
-        Err(Self::unsupported(NO_PROXIES))
+        Err(Family::unsupported(NO_PROXIES))
     }
 
     async fn allowed_origins(&self) -> Result<Vec<String>, Failure> {
-        Err(Self::unsupported(NO_ORIGINS))
+        Err(Family::unsupported(NO_ORIGINS))
     }
 
     async fn allow_only(&self, _origin: &str) -> Result<(), Failure> {
-        Err(Self::unsupported(NO_ORIGINS))
+        Err(Family::unsupported(NO_ORIGINS))
     }
 
     async fn restart(&self) -> Result<(), Failure> {
         let response = self.as_admin(Method::Post, RESTART, None).await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 }
 
 #[async_trait]
 impl Allowing for Emby {
     async fn allow_origins(&self, _origins: &[String]) -> Result<(), Failure> {
-        Err(Self::unsupported(NO_ORIGINS))
+        Err(Family::unsupported(NO_ORIGINS))
     }
 }
 
@@ -74,10 +74,10 @@ impl AppKeys for Emby {
     }
 
     async fn account(&self, _app: &str) -> Result<OutsideAccount, Failure> {
-        Err(Self::unsupported(NO_OUTSIDE))
+        Err(Family::unsupported(NO_OUTSIDE))
     }
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
-        Err(Self::unsupported(NO_OUTSIDE))
+        Err(Family::unsupported(NO_OUTSIDE))
     }
 }

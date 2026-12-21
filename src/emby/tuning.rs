@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use super::{rating, Emby};
+use super::{rating, Emby, Family};
 use crate::shape::{a_live_stream_file, a_play_session, Account, Item, LiveStream};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
@@ -147,7 +147,7 @@ impl Tuning for Emby {
         licensed(self).await?;
         let member = Account::of(member).ok_or_else(|| self.misshapen("an account"))?;
         if !GUIDE_HOURS.contains(&hours) {
-            return Err(self.endpoint.refused(&format!(
+            return Err(self.endpoint().refused(&format!(
                 "a guide is asked across {} to {} hours",
                 GUIDE_HOURS.start(),
                 GUIDE_HOURS.end()
@@ -164,7 +164,7 @@ impl Tuning for Emby {
         let (Some(from), Some(until)) = (stamped(now), stamped(now.later(u64::from(hours) * HOUR)))
         else {
             return Err(self
-                .endpoint
+                .endpoint()
                 .refused("the guide's window falls outside the calendar"));
         };
         let window = Window {
@@ -231,7 +231,7 @@ async fn licensed(emby: &Emby) -> Result<(), Failure> {
     if supporter {
         Ok(())
     } else {
-        Err(Emby::unsupported(UNLICENSED))
+        Err(Family::unsupported(UNLICENSED))
     }
 }
 
@@ -239,7 +239,7 @@ async fn live_tv_access(emby: &Emby, member: Account<'_>) -> Result<Option<Acces
     let response = emby
         .as_admin(Method::Get, &format!("/Users/{member}"), None)
         .await?;
-    let holder: Holder = emby.endpoint.decode(&response, UNREAD_ACCESS)?;
+    let holder: Holder = emby.endpoint().decode(&response, UNREAD_ACCESS)?;
     let access = holder.policy;
     Ok((access.live_tv && !access.disabled).then_some(access))
 }
@@ -311,7 +311,7 @@ async fn listed(
             None,
         )
         .await?;
-    let page: ChannelsResource = emby.endpoint.decode(&response, UNREAD_CHANNELS)?;
+    let page: ChannelsResource = emby.endpoint().decode(&response, UNREAD_CHANNELS)?;
     let ages = ages(emby, access).await?;
     Ok(page
         .items
@@ -363,7 +363,7 @@ async fn scheduled(
             None,
         )
         .await?;
-    let page: ProgrammesResource = emby.endpoint.decode(&response, UNREAD_GUIDE)?;
+    let page: ProgrammesResource = emby.endpoint().decode(&response, UNREAD_GUIDE)?;
     Ok(page.items)
 }
 
@@ -411,14 +411,14 @@ async fn opened(
             Some(PROFILE.to_owned()),
         )
         .await?;
-    let opened: OpenedResource = emby.endpoint.decode(&response, UNREAD_OPENED)?;
+    let opened: OpenedResource = emby.endpoint().decode(&response, UNREAD_OPENED)?;
     match opened.error.as_deref() {
         Some(NOT_ALLOWED) => return Ok(None),
-        Some(_) => return Err(emby.endpoint.refused(UNREAD_OPENED)),
+        Some(_) => return Err(emby.endpoint().refused(UNREAD_OPENED)),
         None => {}
     }
     let Some(source) = opened.sources.into_iter().next() else {
-        return Err(emby.endpoint.refused(UNREAD_OPENED));
+        return Err(emby.endpoint().refused(UNREAD_OPENED));
     };
     let closes_by = source
         .live_stream
@@ -426,7 +426,7 @@ async fn opened(
         .filter(|_| a_play_session(&opened.play_session))
         .map(|live| format!("{live}.{}", opened.play_session));
     let Some(stream) = closes_by.as_deref().and_then(LiveStream::of) else {
-        return Err(emby.endpoint.refused(UNREAD_OPENED));
+        return Err(emby.endpoint().refused(UNREAD_OPENED));
     };
     let served = [&source.direct, &source.path]
         .into_iter()
@@ -434,7 +434,7 @@ async fn opened(
         .find_map(|address| buffered(address));
     let Some((file, container)) = served else {
         closed(emby, stream).await?;
-        return Err(emby.endpoint.refused(UNSERVED));
+        return Err(emby.endpoint().refused(UNSERVED));
     };
     Ok(Some(Tuned {
         closes_by: stream.to_string(),
@@ -451,7 +451,7 @@ async fn closed(emby: &Emby, stream: LiveStream<'_>) -> Result<(), Failure> {
     let response = emby
         .as_admin(Method::Post, &format!("{CLOSE}?{asked}"), None)
         .await?;
-    emby.endpoint.expect_success(&response)
+    emby.endpoint().expect_success(&response)
 }
 
 fn buffered(address: &str) -> Option<(String, String)> {

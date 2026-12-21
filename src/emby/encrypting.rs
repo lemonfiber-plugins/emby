@@ -50,11 +50,11 @@ fn served(settings: &Value, path: &str) -> bool {
 async fn serve_tls(emby: &Emby, path: &str, pin: &str) -> Result<Applied, Failure> {
     if path.trim().is_empty() {
         return Err(emby
-            .endpoint
+            .endpoint()
             .refused("no certificate path was given to serve the internal TLS port with"));
     }
     if !pinned(pin) {
-        return Err(emby.endpoint.refused(&format!(
+        return Err(emby.endpoint().refused(&format!(
             "{pin:?} is not a certificate's SHA-256 in lower-case hexadecimal"
         )));
     }
@@ -71,7 +71,7 @@ async fn serve_tls(emby: &Emby, path: &str, pin: &str) -> Result<Applied, Failur
         });
     }
     let Some(fields) = settings.as_object_mut() else {
-        return Err(emby.endpoint.refused(&format!("{WHAT} is not an object")));
+        return Err(emby.endpoint().refused(&format!("{WHAT} is not an object")));
     };
     for (field, value) in serving(path) {
         fields.insert(field.to_owned(), value);
@@ -79,9 +79,9 @@ async fn serve_tls(emby: &Emby, path: &str, pin: &str) -> Result<Applied, Failur
     let response = emby
         .as_admin(Method::Post, CONFIGURATION, Some(settings.to_string()))
         .await?;
-    emby.endpoint.expect_success(&response)?;
+    emby.endpoint().expect_success(&response)?;
     if !served(&document(emby, CONFIGURATION, WHAT).await?, path) {
-        return Err(emby.endpoint.refused(&format!(
+        return Err(emby.endpoint().refused(&format!(
             "{WHAT} was written to serve the internal TLS port with {path} and read back otherwise"
         )));
     }

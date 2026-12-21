@@ -1,4 +1,4 @@
-use super::super::{carried, rating, Emby, Opened};
+use super::super::{rating, Emby, Family, Opened};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Allowed, Failure, Unrated};
 
@@ -55,7 +55,7 @@ pub(in super::super) async fn rewritten(
     let response = emby
         .as_admin(Method::Post, &format!("/Users/{id}/Policy"), Some(policy))
         .await?;
-    emby.endpoint.expect_success(&response)
+    emby.endpoint().expect_success(&response)
 }
 
 pub(in super::super) async fn rewritten_as(
@@ -65,19 +65,19 @@ pub(in super::super) async fn rewritten_as(
 ) -> Result<(), Failure> {
     let path = format!("/Users/{}", session.user);
     let response = emby
-        .endpoint
-        .send(&carried(
+        .endpoint()
+        .send(&Family::carried(
             &emby.request(Method::Get, &path, None),
             &session.token,
         ))
         .await?;
     let policy = edited(emby, &response, edit)?;
-    let writing = carried(
+    let writing = Family::carried(
         &emby.request(Method::Post, &format!("{path}/Policy"), Some(policy)),
         &session.token,
     );
-    let response = emby.endpoint.send(&writing).await?;
-    emby.endpoint.expect_success(&response)
+    let response = emby.endpoint().send(&writing).await?;
+    emby.endpoint().expect_success(&response)
 }
 
 fn edited(
@@ -86,14 +86,14 @@ fn edited(
     edit: &Edit<'_>,
 ) -> Result<String, Failure> {
     let held: serde_json::Value = emby
-        .endpoint
+        .endpoint()
         .decode(response, "what the account is allowed could not be read")?;
     let Some(mut policy) = held
         .get(POLICY)
         .and_then(serde_json::Value::as_object)
         .cloned()
     else {
-        return Err(emby.endpoint.refused("the account carries no policy"));
+        return Err(emby.endpoint().refused("the account carries no policy"));
     };
     match edit {
         Edit::Allow(allowed) => narrowed(&mut policy, allowed),
