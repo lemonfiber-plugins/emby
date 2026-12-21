@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::household::policy::{rewritten_as, Edit};
-use super::{carried, Emby, ADAPTER_DEVICE};
+use super::{Emby, Family, ADAPTER_DEVICE};
 use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
@@ -20,13 +20,13 @@ const WIZARD_DONE: u16 = 401;
 impl MediaServer for Emby {
     async fn startup_completed(&self) -> Result<bool, Failure> {
         let response = self
-            .endpoint
+            .endpoint()
             .send(&self.request(Method::Get, WIZARD, None))
             .await?;
         if response.status == WIZARD_DONE {
             return Ok(true);
         }
-        self.endpoint.expect_success(&response).map(|()| false)
+        self.endpoint().expect_success(&response).map(|()| false)
     }
 
     async fn replace_admin_password(&self, replacement: &str) -> Result<(), Failure> {
@@ -40,10 +40,10 @@ impl MediaServer for Emby {
 
 async fn created(emby: &Emby, name: &str, password: &str) -> Result<(), Failure> {
     let waiting = emby
-        .endpoint
+        .endpoint()
         .send(&emby.request(Method::Get, FIRST_USER, None))
         .await?;
-    emby.endpoint.expect_success(&waiting)?;
+    emby.endpoint().expect_success(&waiting)?;
     for (path, body) in [
         (
             FIRST_USER,
@@ -56,27 +56,27 @@ async fn created(emby: &Emby, name: &str, password: &str) -> Result<(), Failure>
         (COMPLETE, None),
     ] {
         let response = emby
-            .endpoint
+            .endpoint()
             .send(&emby.request(Method::Post, path, body))
             .await?;
-        emby.endpoint.expect_success(&response)?;
+        emby.endpoint().expect_success(&response)?;
     }
     let made = Credential {
         username: name.to_owned(),
         password: password.to_owned(),
     };
-    let session = emby.signed_in(&made, ADAPTER_DEVICE).await?;
+    let session = emby.server.signed_in(&made, ADAPTER_DEVICE).await?;
     rewritten_as(emby, &session, &Edit::Hide).await
 }
 
 async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
     if replacement.is_empty() {
-        return Err(emby.endpoint.refused("no replacement password was given"));
+        return Err(emby.endpoint().refused("no replacement password was given"));
     }
     let in_force = emby.credential()?;
-    let session = emby.signed_in(&in_force, ADAPTER_DEVICE).await?;
+    let session = emby.server.signed_in(&in_force, ADAPTER_DEVICE).await?;
     let body = serde_json::json!({ "NewPw": replacement }).to_string();
-    let changing = carried(
+    let changing = Family::carried(
         &emby.request(
             Method::Post,
             &format!("/Users/{}/Password", session.user),
@@ -84,16 +84,16 @@ async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
         ),
         &session.token,
     );
-    let response = emby.endpoint.send(&changing).await?;
-    emby.endpoint.expect_success(&response)?;
+    let response = emby.endpoint().send(&changing).await?;
+    emby.endpoint().expect_success(&response)?;
     let proving = Credential {
         username: in_force.username,
         password: replacement.to_owned(),
     };
-    match emby.signed_in(&proving, ADAPTER_DEVICE).await {
+    match emby.server.signed_in(&proving, ADAPTER_DEVICE).await {
         Ok(_) => Ok(()),
         Err(Failure::Unauthorised { .. }) => Err(emby
-            .endpoint
+            .endpoint()
             .refused("Emby did not take the new password at a sign-in")),
         Err(failure) => Err(failure),
     }

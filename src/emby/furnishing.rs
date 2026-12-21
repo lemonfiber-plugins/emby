@@ -54,7 +54,7 @@ fn named(libraries: &[Library], name: &str) -> bool {
 impl Emby {
     async fn libraries(&self) -> Result<Vec<Library>, Failure> {
         let response = self.as_admin(Method::Get, LIBRARIES, None).await?;
-        self.endpoint
+        self.endpoint()
             .decode(&response, "the libraries Emby holds could not be read")
     }
 
@@ -66,7 +66,7 @@ impl Emby {
         if response.status == NOT_THERE {
             return Ok(false);
         }
-        self.endpoint.expect_success(&response).map(|()| true)
+        self.endpoint().expect_success(&response).map(|()| true)
     }
 
     async fn added(&self, kind: &Kind, folder: &str) -> Result<(), Failure> {
@@ -80,7 +80,7 @@ impl Emby {
         let response = self
             .as_admin(Method::Post, LIBRARIES, Some(body.to_string()))
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 }
 

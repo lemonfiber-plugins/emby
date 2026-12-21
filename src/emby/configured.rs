@@ -11,7 +11,7 @@ pub(super) async fn document(
     what: &str,
 ) -> Result<serde_json::Value, Failure> {
     let response = emby.as_admin(Method::Get, path, None).await?;
-    emby.endpoint.decode(
+    emby.endpoint().decode(
         &response,
         &format!("the document holding {what} could not be read"),
     )

@@ -1,4 +1,3 @@
-mod playing;
 pub(super) mod policy;
 mod shelf;
 
@@ -6,7 +5,9 @@ use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 
-use super::{carried, configured, rating, signing_in, Emby, SIGNING_IN_HEADER, SIGN_IN};
+use super::{configured, rating, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
+use adapter_kit_jellyfin::client::Dialect;
+use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
@@ -16,8 +17,6 @@ use lemonfiber_ports::service::{
 use lemonfiber_ports::Instant;
 
 use crate::shape::{a_device, a_key, an_account};
-
-pub(super) const SESSIONS: &str = "/Sessions";
 
 /// Why no member signs in by a code another service issues: Emby holds its accounts
 /// itself.
@@ -189,7 +188,7 @@ impl Household for Emby {
     async fn household(&self) -> Result<Vec<Member>, Failure> {
         let response = self.as_admin(Method::Get, "/Users", None).await?;
         let held: Vec<UserResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
         Ok(held.into_iter().map(UserResource::member).collect())
     }
@@ -208,11 +207,11 @@ impl Household for Emby {
     }
 
     async fn sign_in_by_code(&self, _device: &str) -> Result<SignInCode, Failure> {
-        Err(Self::unsupported(OWN_ACCOUNTS))
+        Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
     async fn signed_by_code(&self, _id: &str) -> Result<Option<Signed>, Failure> {
-        Err(Self::unsupported(OWN_ACCOUNTS))
+        Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
     async fn invite(&self, name: &str) -> Result<Member, Failure> {
@@ -221,7 +220,7 @@ impl Household for Emby {
             .as_admin(Method::Post, "/Users/New", Some(body))
             .await?;
         let made: UserResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the account could not be read back")?;
         policy::rewritten(self, &made.id, &policy::Edit::Hide).await?;
         Ok(made.member())
@@ -239,7 +238,7 @@ impl Household for Emby {
         let response = self
             .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
@@ -249,7 +248,7 @@ impl Household for Emby {
         let response = self
             .as_admin(Method::Delete, &format!("/Users/{id}"), None)
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
@@ -259,7 +258,7 @@ impl Household for Emby {
     async fn ratings(&self) -> Result<Vec<Certificate>, Failure> {
         let response = self.as_admin(Method::Get, RATINGS, None).await?;
         let held: Vec<RatingResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the server's own ratings could not be read")?;
         Ok(held
             .into_iter()
@@ -297,7 +296,7 @@ impl Household for Emby {
     async fn sessions(&self, member: &str) -> Result<Vec<Session>, Failure> {
         let response = self.as_admin(Method::Get, SESSIONS, None).await?;
         let listed: Vec<SessionResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the media server's sessions could not be read")?;
         Ok(listed
             .into_iter()
@@ -320,7 +319,7 @@ impl Household for Emby {
             .as_admin(Method::Get, "/Library/MediaFolders?Fields=Guid", None)
             .await?;
         let held: FoldersResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the server's libraries could not be read")?;
         Ok(held
             .items
@@ -337,24 +336,24 @@ async fn standing(emby: &Emby, signed: &Signed) -> Result<bool, Failure> {
     if !a_key(&signed.token) || !an_account(&signed.id) {
         return Ok(false);
     }
-    let asking = carried(&emby.request(Method::Get, SESSIONS, None), &signed.token);
-    let response = emby.endpoint.send(&asking).await?;
+    let asking = Family::carried(&emby.request(Method::Get, SESSIONS, None), &signed.token);
+    let response = emby.endpoint().send(&asking).await?;
     if REFUSED.contains(&response.status) {
         return Ok(false);
     }
-    let sessions: Vec<SessionResource> = emby.endpoint.decode(&response, UNSTOOD)?;
+    let sessions: Vec<SessionResource> = emby.endpoint().decode(&response, UNSTOOD)?;
     if !sessions.iter().any(|session| session.user == signed.id) {
         return Ok(false);
     }
-    let asking = carried(
+    let asking = Family::carried(
         &emby.request(Method::Get, &format!("/Users/{}", signed.id), None),
         &signed.token,
     );
-    let response = emby.endpoint.send(&asking).await?;
+    let response = emby.endpoint().send(&asking).await?;
     if REFUSED.contains(&response.status) || response.status == GONE {
         return Ok(false);
     }
-    let held: UserResource = emby.endpoint.decode(&response, UNSTOOD)?;
+    let held: UserResource = emby.endpoint().decode(&response, UNSTOOD)?;
     Ok(held.id == signed.id && held.stands())
 }
 
@@ -371,13 +370,13 @@ async fn whoever(
     let mut request = emby.request(Method::Post, SIGN_IN, Some(body));
     request
         .headers
-        .push((SIGNING_IN_HEADER.to_owned(), signing_in(device)));
-    let response = emby.endpoint.send(&request).await?;
+        .push((SIGNING_IN_HEADER.to_owned(), Speaking::signing_in(device)));
+    let response = emby.endpoint().send(&request).await?;
     if REFUSED.contains(&response.status) {
         return Ok(None);
     }
     let signed: SignedIn = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "the sign-in was not accepted")?;
     Ok(Some(Signed {
         id: signed.user.id,
@@ -392,7 +391,7 @@ async fn claim(emby: &Emby, name: &str, password: &str, device: &str) -> Result<
         return Ok(false);
     };
     let body = serde_json::json!({ "NewPw": password }).to_string();
-    let changing = carried(
+    let changing = Family::carried(
         &emby.request(
             Method::Post,
             &format!("/Users/{}/Password", signed.id),
@@ -400,20 +399,20 @@ async fn claim(emby: &Emby, name: &str, password: &str, device: &str) -> Result<
         ),
         &signed.token,
     );
-    let response = emby.endpoint.send(&changing).await?;
-    emby.endpoint.expect_success(&response)?;
-    let leaving = carried(
+    let response = emby.endpoint().send(&changing).await?;
+    emby.endpoint().expect_success(&response)?;
+    let leaving = Family::carried(
         &emby.request(Method::Post, "/Sessions/Logout", None),
         &signed.token,
     );
-    let _ = emby.endpoint.send(&leaving).await;
+    let _ = emby.endpoint().send(&leaving).await;
     Ok(true)
 }
 
 async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failure> {
     let response = emby.as_admin(Method::Get, "/Users", None).await?;
     let held: Vec<UserResource> = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "the household's accounts could not be read")?;
     let mut latest: Vec<(String, Option<Instant>)> = held
         .into_iter()
@@ -428,7 +427,7 @@ async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failu
     let asked = form_encoded(&[("MinDate", &since), ("Limit", &AT_ONCE.to_string())]);
     let path = format!("/System/ActivityLog/Entries?{asked}");
     let response = emby.as_admin(Method::Get, &path, None).await?;
-    let recorded: ActivityResource = emby.endpoint.decode(
+    let recorded: ActivityResource = emby.endpoint().decode(
         &response,
         "what the media server recorded could not be read",
     )?;
@@ -470,7 +469,7 @@ async fn held_as(emby: &Emby, internal: &str) -> Result<Option<String>, Failure>
     if response.status == GONE {
         return Ok(None);
     }
-    let held: UserResource = emby.endpoint.decode(
+    let held: UserResource = emby.endpoint().decode(
         &response,
         "an account the media server recorded could not be read",
     )?;
@@ -489,5 +488,5 @@ pub(super) async fn now_playing(
     emby: &Emby,
     member: Option<&str>,
 ) -> Result<Vec<Playback>, Failure> {
-    playing::playing(emby, member).await
+    playing::playing(&emby.server, member).await
 }

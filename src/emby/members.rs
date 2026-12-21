@@ -3,7 +3,7 @@ use lemonfiber_ports::service::{Answered, Failure};
 
 use super::declared::SPACE;
 use super::item::ItemsResource;
-use super::{carried, Emby};
+use super::{Emby, Family};
 use crate::shape::sourced;
 
 const REFUSED_THE_TOKEN: u16 = 401;
@@ -25,11 +25,11 @@ impl Emby {
         let Some(item) = sourced(item).filter(|_| space == SPACE) else {
             return Ok(Answered::MayNot);
         };
-        let asking = carried(
+        let asking = Family::carried(
             &self.request(Method::Get, &format!("/Items?Ids={item}"), None),
             token,
         );
-        let response = self.endpoint.send(&asking).await?;
+        let response = self.endpoint().send(&asking).await?;
         match response.status {
             REFUSED_THE_TOKEN => return Ok(Answered::NoSession),
             NOT_FROM_THERE => return Ok(Answered::NotFromThere),
@@ -37,9 +37,9 @@ impl Emby {
             _ => {}
         }
         if !response.is_success() {
-            return Err(self.endpoint.refused(UNREAD));
+            return Err(self.endpoint().refused(UNREAD));
         }
-        let shown: ItemsResource = self.endpoint.decode(&response, UNREAD)?;
+        let shown: ItemsResource = self.endpoint().decode(&response, UNREAD)?;
         Ok(if shown.items.iter().any(|shown| shown.id == item) {
             Answered::May
         } else {

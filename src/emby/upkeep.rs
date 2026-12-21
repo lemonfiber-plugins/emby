@@ -68,7 +68,7 @@ async fn held(emby: &Emby, most: u32) -> Result<Vec<SeriesHeld>, Failure> {
         )
         .await?;
     let page: SeriesPage = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "the series the library holds could not be read")?;
     let mut held = Vec::with_capacity(page.items.len());
     for series in page.items {
@@ -97,7 +97,7 @@ async fn filed_under(emby: &Emby, id: &str) -> Result<u32, Failure> {
     let response = emby
         .as_admin(Method::Get, &format!("/Items?{asked}"), None)
         .await?;
-    let counted: Counted = emby.endpoint.decode(
+    let counted: Counted = emby.endpoint().decode(
         &response,
         "the episodes a series holds could not be counted",
     )?;
@@ -107,12 +107,12 @@ async fn filed_under(emby: &Emby, id: &str) -> Result<u32, Failure> {
 async fn refreshed(emby: &Emby, id: &str) -> Result<(), Failure> {
     if !crate::shape::an_item(id) {
         return Err(emby
-            .endpoint
+            .endpoint()
             .refused("that names nothing the media server holds"));
     }
     let asked = form_encoded(&REFRESHED);
     let response = emby
         .as_admin(Method::Post, &format!("/Items/{id}/Refresh?{asked}"), None)
         .await?;
-    emby.endpoint.expect_success(&response)
+    emby.endpoint().expect_success(&response)
 }

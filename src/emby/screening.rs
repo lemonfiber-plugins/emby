@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::item::ItemResource;
-use super::Emby;
+use super::{Emby, Family};
 use crate::shape::{a_device, Account, Item as ItemId};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_adapter_kit::picture;
@@ -103,7 +103,7 @@ impl Screening for Emby {
             )
             .await?;
         let page: DetailsResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "what was part-way through could not be read")?;
         Ok(page
             .items
@@ -133,11 +133,11 @@ impl Screening for Emby {
         let response = self
             .as_admin(Method::Delete, &format!("/Devices?{asked}"), None)
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 
     async fn approve_code(&self, _member: &str, _code: &str) -> Result<bool, Failure> {
-        Err(Self::unsupported(NO_CODES))
+        Err(Family::unsupported(NO_CODES))
     }
 }
 
@@ -177,7 +177,7 @@ async fn pictured(
     }
     if !fetched.is_success() {
         return Err(emby
-            .endpoint
+            .endpoint()
             .refused("the media server would not answer the picture"));
     }
     let served = fetched.header("content-type").map(str::to_owned);
@@ -217,7 +217,7 @@ async fn seen(
         .as_admin(Method::Get, &format!("/Items?{}", query(&fields)), None)
         .await?;
     let page: DetailsResource = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "what the title is could not be read")?;
     let wanted = id.to_string();
     Ok(page.items.into_iter().find(|item| item.item.id == wanted))
@@ -273,7 +273,7 @@ async fn progress(emby: &Emby, member: &str, id: &str, how_far: HowFar) -> Resul
             Some(body),
         )
         .await?;
-    emby.endpoint.expect_success(&response)
+    emby.endpoint().expect_success(&response)
 }
 
 async fn seasons(
@@ -285,7 +285,7 @@ async fn seasons(
     let held: DetailsResource = listed(emby, &format!("/Shows/{id}/Seasons"), whose(member))
         .await
         .and_then(|response| {
-            emby.endpoint
+            emby.endpoint()
                 .decode(&response, "the series' seasons could not be read")
         })?;
     let mut fields = whose(member);
@@ -293,7 +293,7 @@ async fn seasons(
     let episodes: DetailsResource = listed(emby, &format!("/Shows/{id}/Episodes"), fields)
         .await
         .and_then(|response| {
-            emby.endpoint
+            emby.endpoint()
                 .decode(&response, "the series' episodes could not be read")
         })?;
     Ok(grouped(held.items, episodes.items, reference))

@@ -17,7 +17,7 @@ pub(super) async fn holdings(
         .as_admin(Method::Get, &asked(member, most), None)
         .await?;
     let held: ItemsResource = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "what the household holds could not be read")?;
     Ok(held.items.into_iter().map(ItemResource::item).collect())
 }

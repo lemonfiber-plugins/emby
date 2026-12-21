@@ -4,7 +4,7 @@ use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Astray, Dated, Failure};
 
-use super::{carried, Emby};
+use super::{Emby, Family};
 use crate::shape::a_key;
 
 const KEYS: &str = "/Auth/Keys";
@@ -36,7 +36,7 @@ pub(super) async fn astray(emby: &Emby, app: &str) -> Result<Vec<Astray>, Failur
 async fn listed(emby: &Emby, app: &str) -> Result<Vec<Key>, Failure> {
     let response = emby.as_admin(Method::Get, KEYS, None).await?;
     let keys: Keys = emby
-        .endpoint
+        .endpoint()
         .decode(&response, "the key list could not be read")?;
     Ok(keys
         .items
@@ -51,7 +51,7 @@ pub(super) async fn mint(emby: &Emby, app: &str) -> Result<String, Failure> {
     let response = emby
         .as_admin(Method::Post, &format!("{KEYS}?{asked}"), None)
         .await?;
-    emby.endpoint.expect_success(&response)?;
+    emby.endpoint().expect_success(&response)?;
     let mut new: Vec<String> = filed_as(emby, app)
         .await?
         .into_iter()
@@ -59,7 +59,7 @@ pub(super) async fn mint(emby: &Emby, app: &str) -> Result<String, Failure> {
         .collect();
     match (new.pop(), new.is_empty()) {
         (Some(key), true) => Ok(key),
-        _ => Err(emby.endpoint.refused(&format!(
+        _ => Err(emby.endpoint().refused(&format!(
             "a key was minted as {app} and the key list does not show exactly one new one"
         ))),
     }
@@ -69,9 +69,9 @@ pub(super) async fn answers_to(emby: &Emby, key: &str) -> Result<(), Failure> {
     if !a_key(key) {
         return Err(emby.misshapen("a key"));
     }
-    let asking = carried(&emby.request(Method::Get, "/System/Info", None), key);
-    let response = emby.endpoint.send(&asking).await?;
-    emby.endpoint.expect_success(&response)
+    let asking = Family::carried(&emby.request(Method::Get, "/System/Info", None), key);
+    let response = emby.endpoint().send(&asking).await?;
+    emby.endpoint().expect_success(&response)
 }
 
 pub(super) async fn revoke(emby: &Emby, key: &str) -> Result<(), Failure> {
@@ -81,7 +81,7 @@ pub(super) async fn revoke(emby: &Emby, key: &str) -> Result<(), Failure> {
     let response = emby
         .as_admin(Method::Delete, &format!("{KEYS}/{key}"), None)
         .await?;
-    emby.endpoint.expect_success(&response)
+    emby.endpoint().expect_success(&response)
 }
 
 #[derive(Deserialize)]
