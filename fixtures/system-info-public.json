@@ -1,16 +1,16 @@
 {
-  "recorded_from": "docker.io/emby/embyserver@sha256:8f964578c2812858af210cd4e126a7e0ccf9d052e9c80b50424d4222447512af",
+  "recorded_from": "docker.io/emby/embyserver@sha256:71bbeb6916beea15ccd81c4ea85de0b5e83bce3ee8584dc66a313aef16df3a09",
   "note": "The public server information, asked for presenting nothing. An answer is the pass: something has to be answerable before anybody signs in, and what it is is which server this is. The server's name is redacted.",
   "request": {"method": "GET", "path": "/System/Info/Public"},
   "response": {
     "status": 200,
     "headers": {"content-type": "application/json; charset=utf-8"},
     "json": {
-      "Id": "6de284280492469096e021939abe54f0",
+      "Id": "394b35dab893492da63077507b4e5aa5",
       "LocalAddresses": [],
       "RemoteAddresses": [],
       "ServerName": "<redacted>",
-      "Version": "4.11.0.27"
+      "Version": "4.11.0.28"
     }
   }
 }

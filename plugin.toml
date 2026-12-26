@@ -24,8 +24,8 @@ forms       = ["library", "full"]
 id          = "emby"
 name        = "Emby"
 image       = "docker.io/emby/embyserver"
-digest      = "sha256:8f964578c2812858af210cd4e126a7e0ccf9d052e9c80b50424d4222447512af"
-tag         = "4.11.0.27"
+digest      = "sha256:71bbeb6916beea15ccd81c4ea85de0b5e83bce3ee8584dc66a313aef16df3a09"
+tag         = "4.11.0.28"
 port        = 8097
 bind        = "loopback"
 health      = { kind = "http", path = "/System/Info/Public", timeout_s = 120 }
