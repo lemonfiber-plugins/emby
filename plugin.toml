@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/9890bc804395da7789668c16a8db7f36732cd587/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/e1984960901177fa0cc53bf6b5e9bb4b9f10b3f9/contract/plugin-manifest.schema.json
 # Emby, as a lemonfiber plugin.
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -31,8 +31,15 @@ bind        = "loopback"
 health      = { kind = "http", path = "/System/Info/Public", timeout_s = 120 }
 criticality = "important"
 memory_mib  = 600
-reaches     = "metadata providers, Emby's own servers and an address lookup service"
-asks_for    = "Reads artwork and descriptions for what is in your library, checks Emby's servers for plugins, updates and any Emby Premiere key, and looks up its own address on the internet unless remote access is turned off in its own settings."
+# While it is recorded, each host it asks as it starts is answered by a stand-in that
+# holds no answer (ARCH-R947, ARCH-R950), and the SSDP searches and IGMP reports it sends
+# are dropped (ARCH-R959): the setting that stops them lives in Emby's database, which
+# Emby makes at its first start, so nothing can set it before one.
+discovery   = { udp = ["239.255.255.250:1900"], igmp = ["224.0.0.22"] }
+stand_ins   = { "api.github.com" = "stand-ins/api.github.com.json", "api.ipify.org" = "stand-ins/api.ipify.org.json", "api64.ipify.org" = "stand-ins/api64.ipify.org.json", "connect.emby.media" = "stand-ins/connect.emby.media.json", "www.mb3admin.com" = "stand-ins/www.mb3admin.com.json" }
+trusts      = "/etc/ssl/certs/ca-certificates.crt"
+reaches     = "metadata providers, Emby's own servers, GitHub for its release list, and an address lookup service"
+asks_for    = "Reads artwork and descriptions for what is in your library, checks Emby's servers for plugins, updates and any Emby Premiere key, reads Emby's release list at GitHub, and looks up its own address on the internet unless remote access is turned off in its own settings."
 takes_data  = true
 media_types = ["movies", "tv"]
 config_path = "/config"

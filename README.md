@@ -12,7 +12,7 @@ Two services, declared in [`plugin.toml`](plugin.toml).
 
 | Service | Image | What it is |
 | --- | --- | --- |
-| `emby` | `docker.io/emby/embyserver`, `4.10.2.0`, by digest | Emby Server itself. It answers other services in its own API, which the manifest declares as `native = "emby"`, on port 8096 inside the stack's network. |
+| `emby` | `docker.io/emby/embyserver`, by digest | Emby Server itself. It answers other services in its own API, which the manifest declares as `native = "emby"`, on port 8096 inside the stack's network. |
 | `emby-adapter` | `ghcr.io/lemonfiber-plugins/emby`, by digest | The adapter. It speaks lemonfiber's `media.serve@1` and `identity.source@1` contracts on port 8080 and asks `emby` for every answer. |
 
 Neither service publishes a port to the household. `emby` publishes 8097 on this
