@@ -1,7 +1,8 @@
 use super::{asked, reader, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Allowing, AppKeys, Failure, Fronted};
+use lemonfiber_ports::instant::Instant;
+use lemonfiber_ports::service::{Allowing, AppKeys, Failure, Fronted, Reporting};
 
 fn unsupported<T>(answer: &Result<T, Failure>) -> bool {
     matches!(answer, Err(Failure::Unsupported { .. }))
@@ -33,4 +34,19 @@ async fn emby_is_asked_to_start_again() {
     let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
     assert!(reader(&fake).restart().await.is_ok());
     assert!(asked(&fake, Method::Post, "/System/Restart").is_some());
+}
+
+#[tokio::test]
+async fn its_sessions_and_plays_are_answered_unsupported_and_emby_is_not_asked() {
+    let fake = Fake::silent();
+    let emby = reader(&fake);
+    assert!(matches!(
+        emby.sessions().await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+    ));
+    assert!(matches!(
+        emby.played(Instant::EPOCH, 5).await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+    ));
+    assert!(fake.requests().is_empty());
 }
