@@ -2,8 +2,10 @@ use async_trait::async_trait;
 
 use super::{keys, Emby, Family};
 use lemonfiber_ports::http::Method;
+use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
-    Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer,
+    Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer, Played,
+    Reporting, Streaming,
 };
 
 const RESTART: &str = "/System/Restart";
@@ -15,6 +17,9 @@ const NO_ORIGINS: &str =
     "Emby holds no list of origins a browser may read it from, and answers every origin";
 
 const NO_OUTSIDE: &str = "No outside service holds the accounts of an Emby set up on its own";
+
+const NO_REPORTING: &str =
+    "This adapter reports no sessions or plays of Emby, and declares no media.serve minor holding them";
 
 #[async_trait]
 impl Fronted for Emby {
@@ -79,5 +84,16 @@ impl AppKeys for Emby {
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
         Err(Family::unsupported(NO_OUTSIDE))
+    }
+}
+
+#[async_trait]
+impl Reporting for Emby {
+    async fn sessions(&self) -> Result<Vec<Streaming>, Failure> {
+        Err(Family::unsupported(NO_REPORTING))
+    }
+
+    async fn played(&self, _since: Instant, _most: u32) -> Result<Option<Vec<Played>>, Failure> {
+        Err(Family::unsupported(NO_REPORTING))
     }
 }
