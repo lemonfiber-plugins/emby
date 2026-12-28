@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::household::policy::{rewritten_as, Edit};
-use super::{Emby, Family, Opened, SETUP_DEVICE};
+use super::{Emby, Family, Opened, SERVICE, SETUP_DEVICE};
 use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
@@ -16,6 +16,9 @@ const COMPLETE: &str = "/Startup/Complete";
 
 const WIZARD_DONE: u16 = 401;
 
+/// The language the wizard asks about, which its own answer holds while it waits.
+const LANGUAGE: &str = "UICulture";
+
 #[async_trait]
 impl MediaServer for Emby {
     async fn startup_completed(&self) -> Result<bool, Failure> {
@@ -26,7 +29,14 @@ impl MediaServer for Emby {
         if response.status == WIZARD_DONE {
             return Ok(true);
         }
-        self.endpoint().expect_success(&response).map(|()| false)
+        self.endpoint().expect_success(&response)?;
+        serde_json::from_str::<serde_json::Value>(&response.body)
+            .ok()
+            .filter(|answer| answer.get(LANGUAGE).is_some())
+            .map(|_| false)
+            .ok_or_else(|| Failure::Unavailable {
+                service: SERVICE.to_owned(),
+            })
     }
 
     async fn replace_admin_password(&self, replacement: &str) -> Result<(), Failure> {

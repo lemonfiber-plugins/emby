@@ -54,6 +54,20 @@ fn left_as(fake: &Fake) -> Option<String> {
         .then(|| super::header(&last, "X-Emby-Token"))?
 }
 
+#[tokio::test]
+async fn an_answer_that_is_not_the_wizards_own_does_not_say_whether_it_is_done() {
+    for answer in ["", "{}", "[]", "null", "<!DOCTYPE html><html></html>"] {
+        let fake = Fake::in_turn(vec![Answer::reply(200, answer)]);
+        assert!(
+            matches!(
+                emby(&fake).startup_completed().await,
+                Err(Failure::Unavailable { .. })
+            ),
+            "{answer}"
+        );
+    }
+}
+
 fn first_run() -> std::sync::Arc<Fake> {
     Fake::in_turn(vec![
         Answer::reply(200, r#"{"Name":"bin"}"#),
