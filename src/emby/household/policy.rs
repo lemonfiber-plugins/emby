@@ -1,5 +1,5 @@
 use super::super::{rating, Emby, Family, Opened};
-use lemonfiber_ports::http::Method;
+use lemonfiber_ports::http::{Method, Response};
 use lemonfiber_ports::service::{Allowed, Failure, Unrated};
 
 const EVERY_LIBRARY: &str = "EnableAllFolders";
@@ -23,6 +23,17 @@ const UNRATED_KINDS: [&str; 10] = [
 
 const UNRATED: &str = "BlockUnratedItems";
 
+const ADMINISTRATOR: &str = "IsAdministrator";
+
+/// What Emby answers where the role is asked of the only account that has it.
+const KEPT: u16 = 400;
+
+const STILL_ADMINISTERS: &str = "the account administers Emby and is still switched on: Emby \
+     did not let the role be taken from it, as it does not from the only account that has it";
+
+const STILL_ON: &str = "the account administers Emby no more and is still switched on, so ask \
+     again";
+
 const DISABLED: &str = "IsDisabled";
 
 const HIDDEN: &str = "IsHidden";
@@ -36,7 +47,10 @@ const POLICY: &str = "Policy";
 pub(in super::super) enum Edit<'a> {
     Allow(&'a Allowed),
     Claimable(&'a Allowed),
+    /// Switched off, and kept: no administrator any more first, where it was one.
     Suspend,
+    /// An administrator no more, and otherwise as it was.
+    Demote,
     Hide,
 }
 
@@ -51,11 +65,37 @@ pub(in super::super) async fn rewritten(
     let response = emby
         .as_admin(Method::Get, &format!("/Users/{id}"), None)
         .await?;
+    let administered = matches!(edit, Edit::Suspend) && administers(&response);
+    if administered {
+        let demoted = edited(emby, &response, &Edit::Demote)?;
+        let response = written(emby, id, demoted).await?;
+        if response.status == KEPT {
+            return Err(emby.endpoint().refused(STILL_ADMINISTERS));
+        }
+        emby.endpoint().expect_success(&response)?;
+    }
     let policy = edited(emby, &response, edit)?;
-    let response = emby
-        .as_admin(Method::Post, &format!("/Users/{id}/Policy"), Some(policy))
-        .await?;
-    emby.endpoint().expect_success(&response)
+    let done = written(emby, id, policy)
+        .await
+        .and_then(|response| emby.endpoint().expect_success(&response));
+    done.map_err(|why| {
+        if administered {
+            emby.endpoint().refused(&format!("{STILL_ON}: {why}"))
+        } else {
+            why
+        }
+    })
+}
+
+async fn written(emby: &Emby, id: &str, policy: String) -> Result<Response, Failure> {
+    let path = format!("/Users/{id}/Policy");
+    emby.as_admin(Method::Post, &path, Some(policy)).await
+}
+
+/// Whether the account read as `response` administers Emby.
+fn administers(response: &Response) -> bool {
+    let held = serde_json::from_str::<serde_json::Value>(&response.body).unwrap_or_default();
+    held.pointer("/Policy/IsAdministrator") == Some(&serde_json::Value::Bool(true))
 }
 
 pub(in super::super) async fn rewritten_as(
@@ -80,11 +120,7 @@ pub(in super::super) async fn rewritten_as(
     emby.endpoint().expect_success(&response)
 }
 
-fn edited(
-    emby: &Emby,
-    response: &lemonfiber_ports::http::Response,
-    edit: &Edit<'_>,
-) -> Result<String, Failure> {
+fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, Failure> {
     let held: serde_json::Value = emby
         .endpoint()
         .decode(response, "what the account is allowed could not be read")?;
@@ -104,7 +140,11 @@ fn edited(
             policy.insert(LOCKED_OUT_AT.to_owned(), 0.into());
         }
         Edit::Suspend => {
+            policy.insert(ADMINISTRATOR.to_owned(), false.into());
             policy.insert(DISABLED.to_owned(), true.into());
+        }
+        Edit::Demote => {
+            policy.insert(ADMINISTRATOR.to_owned(), false.into());
         }
         Edit::Hide => {
             policy.insert(HIDDEN.to_owned(), true.into());
