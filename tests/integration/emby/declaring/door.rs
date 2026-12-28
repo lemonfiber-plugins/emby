@@ -254,6 +254,10 @@ async fn a_guard_enforcing_the_declaration_passes_only_what_the_member_may_have(
         ("a live stream named in the query", format!("/Videos/{OPEN}/stream?LiveStreamId=x"), member.to_vec(), false),
         ("a picture found by a name", "/Artists/Someone/Images/Primary".to_owned(), member.to_vec(), false),
         ("a sync download", "/Sync/JobItems/1/File".to_owned(), member.to_vec(), false),
+        ("the first setup", "/Startup/User".to_owned(), vec![], false),
+        ("the first setup in another case under the legacy prefix", "/emby/startup/complete".to_owned(), vec![], false),
+        ("the first setup with the member's token", "/STARTUP/Configuration".to_owned(), member.to_vec(), false),
+        ("a path that only begins like the first setup", "/StartupPage".to_owned(), vec![], true),
         ("the encodings Emby is running", "/Videos/ActiveEncodings".to_owned(), vec![], true),
         ("a path serving no item's bytes", "/System/Info/Public".to_owned(), vec![], true),
     ];

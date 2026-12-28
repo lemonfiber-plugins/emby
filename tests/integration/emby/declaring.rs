@@ -123,6 +123,7 @@ async fn a_live_stream_a_picture_found_by_a_name_and_a_sync_download_are_never_a
         Some(vec![
             format!("{PREFIXED}/(?:Artists|Genres|GameGenres|MusicGenres|Persons|Studios)/[^/]+/Images(?:/|$)"),
             format!("{PREFIXED}/Sync/JobItems/[^/]+/(?:File|AdditionalFiles)(?:/|$)"),
+            format!("{PREFIXED}/Startup(?:/|$)"),
         ])
     );
 }
