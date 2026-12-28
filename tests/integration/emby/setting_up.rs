@@ -1,4 +1,5 @@
 use super::{a_word, asked, emby, reader, sent, ADMIN, SIGNED_IN};
+use adapter_kit_jellyfin::client::SETUP_DEVICE;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
@@ -36,6 +37,23 @@ async fn any_other_answer_from_the_wizard_is_refused_or_unavailable() {
     }
 }
 
+/// Whether each sign-in `fake` was asked for was made as the device for setting up.
+fn signed_in_to_set_up(fake: &Fake) -> Vec<bool> {
+    fake.requests()
+        .iter()
+        .filter(|asked| asked.url.ends_with("/Users/AuthenticateByName"))
+        .filter_map(|asked| super::header(asked, "X-Emby-Authorization"))
+        .map(|value| value.contains(&format!(r#"DeviceId="{SETUP_DEVICE}""#)))
+        .collect()
+}
+
+/// The token the last request removed the device for setting up as, where the last one did.
+fn left_as(fake: &Fake) -> Option<String> {
+    let last = fake.requests().into_iter().next_back()?;
+    (last.method == Method::Delete && last.url.ends_with(&format!("/Devices?Id={SETUP_DEVICE}")))
+        .then(|| super::header(&last, "X-Emby-Token"))?
+}
+
 fn first_run() -> std::sync::Arc<Fake> {
     Fake::in_turn(vec![
         Answer::reply(200, r#"{"Name":"bin"}"#),
@@ -70,6 +88,7 @@ async fn the_first_run_names_the_administrator_turns_port_mapping_off_and_hides_
             (Method::Post, "/Users/AuthenticateByName".to_owned()),
             (Method::Get, format!("/Users/{ADMIN}")),
             (Method::Post, format!("/Users/{ADMIN}/Policy")),
+            (Method::Delete, "/Devices?Id=lemonfiber-setup".to_owned()),
         ]
     );
     assert_eq!(
@@ -89,6 +108,7 @@ async fn the_first_run_names_the_administrator_turns_port_mapping_off_and_hides_
         hiding.and_then(|asked| super::header(&asked, "X-Emby-Token")),
         Some("token".to_owned())
     );
+    assert_eq!(signed_in_to_set_up(&fake), [true]);
 }
 
 #[tokio::test]
@@ -123,6 +143,7 @@ async fn an_administrator_whose_account_carries_no_policy_is_not_hidden_and_says
         emby(&fake).create_admin("admin", &a_word()).await,
         Err(Failure::Refused { detail, .. }) if detail == "the account carries no policy"
     ));
+    assert_eq!(left_as(&fake).as_deref(), Some("token"));
 }
 
 #[tokio::test]
@@ -151,7 +172,8 @@ async fn the_password_is_replaced_signed_in_with_the_one_in_force_and_proved_wit
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
         Answer::reply(204, ""),
-        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, SIGNED_IN.replace("token", "proven")),
+        Answer::reply(500, ""),
     ]);
 
     assert!(reader(&fake)
@@ -171,6 +193,8 @@ async fn the_password_is_replaced_signed_in_with_the_one_in_force_and_proved_wit
         .next_back()
         .unwrap_or_default();
     assert!(proved.contains(&replacement));
+    assert_eq!(signed_in_to_set_up(&fake), [true, true]);
+    assert_eq!(left_as(&fake).as_deref(), Some("proven"));
 }
 
 #[tokio::test]
@@ -184,6 +208,7 @@ async fn a_replacement_emby_did_not_take_is_refused() {
         reader(&fake).replace_admin_password("new").await,
         Err(Failure::Refused { detail, .. }) if detail == "Emby did not take the new password at a sign-in"
     ));
+    assert_eq!(left_as(&fake).as_deref(), Some("token"));
     let unreachable = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
         Answer::reply(204, ""),
@@ -213,5 +238,6 @@ async fn no_replacement_is_tried_without_a_password_or_a_credential() {
 async fn a_change_emby_refuses_is_not_proved() {
     let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(400, "")]);
     assert!(reader(&fake).replace_admin_password("new").await.is_err());
-    assert_eq!(fake.requests().len(), 2);
+    assert_eq!(fake.requests().len(), 3);
+    assert_eq!(left_as(&fake).as_deref(), Some("token"));
 }

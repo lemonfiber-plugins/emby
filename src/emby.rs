@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::credential::Holding;
 use crate::shape::an_account;
 
-pub(crate) use adapter_kit_jellyfin::client::{item_type, moment, Opened, ADAPTER_DEVICE, SIGN_IN};
+pub(crate) use adapter_kit_jellyfin::client::{item_type, moment, Opened, SETUP_DEVICE, SIGN_IN};
 
 mod configured;
 mod declared;
