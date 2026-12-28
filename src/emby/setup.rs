@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::household::policy::{rewritten_as, Edit};
-use super::{Emby, Family, ADAPTER_DEVICE};
+use super::{Emby, Family, Opened, SETUP_DEVICE};
 use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
@@ -65,8 +65,10 @@ async fn created(emby: &Emby, name: &str, password: &str) -> Result<(), Failure>
         username: name.to_owned(),
         password: password.to_owned(),
     };
-    let session = emby.server.signed_in(&made, ADAPTER_DEVICE).await?;
-    rewritten_as(emby, &session, &Edit::Hide).await
+    let session = emby.server.signed_in(&made, SETUP_DEVICE).await?;
+    let hidden = rewritten_as(emby, &session, &Edit::Hide).await;
+    left(emby, &session).await;
+    hidden
 }
 
 async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
@@ -74,7 +76,20 @@ async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
         return Err(emby.endpoint().refused("no replacement password was given"));
     }
     let in_force = emby.credential()?;
-    let session = emby.server.signed_in(&in_force, ADAPTER_DEVICE).await?;
+    let session = emby.server.signed_in(&in_force, SETUP_DEVICE).await?;
+    let proved = changed(emby, &in_force, &session, replacement).await;
+    left(emby, proved.as_ref().unwrap_or(&session)).await;
+    proved.map(drop)
+}
+
+/// The administrator's password changed to `replacement` as `session`, and the session
+/// signing in with it opened.
+async fn changed(
+    emby: &Emby,
+    in_force: &Credential,
+    session: &Opened,
+    replacement: &str,
+) -> Result<Opened, Failure> {
     let body = serde_json::json!({ "NewPw": replacement }).to_string();
     let changing = Family::carried(
         &emby.request(
@@ -87,14 +102,24 @@ async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
     let response = emby.endpoint().send(&changing).await?;
     emby.endpoint().expect_success(&response)?;
     let proving = Credential {
-        username: in_force.username,
+        username: in_force.username.clone(),
         password: replacement.to_owned(),
     };
-    match emby.server.signed_in(&proving, ADAPTER_DEVICE).await {
-        Ok(_) => Ok(()),
+    match emby.server.signed_in(&proving, SETUP_DEVICE).await {
         Err(Failure::Unauthorised { .. }) => Err(emby
             .endpoint()
             .refused("Emby did not take the new password at a sign-in")),
-        Err(failure) => Err(failure),
+        proved => proved,
     }
+}
+
+/// The device `session` was opened as removed, which ends the session and takes the device
+/// out of those Emby shows its administrator; signing out would leave it there. Not being
+/// removed undoes nothing that was done.
+async fn left(emby: &Emby, session: &Opened) {
+    let leaving = Family::carried(
+        &emby.request(Method::Delete, &format!("/Devices?Id={SETUP_DEVICE}"), None),
+        &session.token,
+    );
+    let _ = emby.endpoint().send(&leaving).await;
 }
