@@ -1,3 +1,4 @@
+mod opening;
 pub(super) mod policy;
 mod shelf;
 
@@ -11,7 +12,7 @@ use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, Household, Invited, Item, Member, NamedLibrary,
+    Access, Allowed, Certificate, Failure, Household, Invited, Item, Member, NamedLibrary, Opening,
     Playback, Session, SignInCode, Signed, Unrated,
 };
 use lemonfiber_ports::Instant;
@@ -314,7 +315,12 @@ impl Household for Emby {
         policy::rewritten(self, id, &policy::Edit::Claimable(allowed)).await
     }
 
+    async fn opens_without_password(&self, id: &str) -> Result<Opening, Failure> {
+        opening::told(self, id).await
+    }
+
     async fn suspend(&self, id: &str) -> Result<(), Failure> {
+        self.untried(id)?;
         policy::rewritten(self, id, &policy::Edit::Suspend).await
     }
 

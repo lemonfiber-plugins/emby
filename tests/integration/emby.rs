@@ -71,6 +71,7 @@ mod furnishing;
 mod keys;
 mod library;
 mod members;
+mod opening;
 mod policies;
 mod recounting;
 mod references;

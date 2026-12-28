@@ -47,7 +47,8 @@ const POLICY: &str = "Policy";
 pub(in super::super) enum Edit<'a> {
     Allow(&'a Allowed),
     Claimable(&'a Allowed),
-    /// Switched off, and kept: no administrator any more first, where it was one.
+    /// Switched off, and kept, its wrong passwords forgotten: no administrator any more
+    /// first, where it was one.
     Suspend,
     /// An administrator no more, and otherwise as it was.
     Demote,
@@ -142,6 +143,7 @@ fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, F
         Edit::Suspend => {
             policy.insert(ADMINISTRATOR.to_owned(), false.into());
             policy.insert(DISABLED.to_owned(), true.into());
+            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
         }
         Edit::Demote => {
             policy.insert(ADMINISTRATOR.to_owned(), false.into());

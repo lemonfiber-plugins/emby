@@ -87,6 +87,7 @@ pub struct Emby {
     server: Family,
     internal_tls: Option<lemonfiber_pinned::Https>,
     recounter: std::sync::OnceLock<lemonfiber_adapter_kit::recounting::Recounter>,
+    tried: Option<adapter_kit_jellyfin::opening::Notes>,
 }
 
 impl std::ops::Deref for Emby {
@@ -106,6 +107,7 @@ impl Emby {
             internal_tls: encrypting::internal_tls(&base),
             server: Server::new(http, base, held),
             recounter: std::sync::OnceLock::new(),
+            tried: None,
         }
     }
 
