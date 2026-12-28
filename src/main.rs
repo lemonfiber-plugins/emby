@@ -37,18 +37,16 @@ async fn serve(settings: &Settings) -> Result<(), String> {
         Arc::new(web),
         settings.upstream.clone(),
         Arc::new(Upstream::in_directory(&settings.configuration)),
-    );
+    )
+    .trying_beneath(&settings.configuration);
+    let emby = Arc::new(emby);
+    tokio::spawn(Arc::clone(&emby).settling());
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|why| format!("{} could not be listened on: {why}", settings.listen))?;
     eprintln!("emby-adapter: answering on {}", settings.listen);
     lemonfiber_adapter_kit::serving(
-        emby_adapter::adapter::recounting_kit(
-            key,
-            Arc::new(emby),
-            &settings.configuration,
-            Arc::new(Logged),
-        ),
+        emby_adapter::adapter::recounting_kit(key, emby, &settings.configuration, Arc::new(Logged)),
         listener,
         stopped(),
     )
