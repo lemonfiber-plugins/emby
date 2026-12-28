@@ -16,9 +16,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --no-fail-fast
       - if: ${{ !cancelled() }}
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install playwright && /tmp/venv/bin/playwright install --with-deps chromium > /tmp/pw.log 2>&1 || tail -20 /tmp/pw.log

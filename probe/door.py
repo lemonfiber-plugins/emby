@@ -1,4 +1,4 @@
-import json,os,subprocess,sys,time,urllib.request,urllib.error,pathlib
+import json,os,re,subprocess,sys,time,urllib.request,urllib.error,pathlib
 from playwright.sync_api import sync_playwright
 KIND,IMAGE=sys.argv[1],sys.argv[2]; DOOR='ghcr.io/lemonfiber/door@sha256:4ff6d9b0f1bcceeb28f8b8d5436b4a3f70949b3cf33a0ede2670ed447534601b'
 PW='Probe-owner-1'; KEY='probe-door-key'; BAD=[]; AUTH='MediaBrowser Client="probe", Device="probe", DeviceId="probe", Version="1.0"'
@@ -52,11 +52,23 @@ with sync_playwright() as p:
     b=p.chromium.launch(); page=b.new_page(); page.on('response',lambda r: asked.append((r.status,r.url.split('?')[0].replace(D,''))) )
     page.goto(D+'/web/index.html',wait_until='domcontentloaded',timeout=90000)
     try:
-        name=page.locator('#txtManualName:visible, .txtUserName:visible, input[type=text]:visible').first; manual=page.locator('.btnManual:visible, button:has-text("Manual"):visible, :text("Manual Login"):visible').first
-        for _ in range(60):
-            if name.count() and name.is_visible(): break
-            if manual.count() and manual.is_visible(): manual.click()
-            page.wait_for_timeout(1000)
+        name=page.locator('#txtManualName:visible, .txtUserName:visible, input[type=text]:visible').first; page.wait_for_timeout(4000)
+        HTML="""()=>[...document.querySelectorAll('*')].filter(e=>[...e.childNodes].some(n=>n.nodeType==3&&/manual/i.test(n.textContent))&&!['SCRIPT','STYLE'].includes(e.tagName)).map(e=>{let b=e.closest('button,a,[role=button]')||e,r=b.getBoundingClientRect();return [b.tagName,b.className,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),b.outerHTML.slice(0,260)]})"""
+        print('what says Manual:',page.evaluate(HTML))
+        def shown():
+            for _ in range(8):
+                if name.count() and name.is_visible(): return True
+                page.wait_for_timeout(500)
+            return False
+        def by_role(): page.get_by_role('button',name=re.compile('manual',re.I)).first.click(timeout=5000)
+        def by_text(): page.get_by_text(re.compile('manual login',re.I)).last.click(timeout=5000)
+        def by_keys():
+            page.get_by_role('button',name=re.compile('manual',re.I)).first.focus(timeout=5000); page.keyboard.press('Enter')
+        for how in (by_role,by_text,by_keys):
+            if shown(): break
+            try: how(); print('pressed Manual Login,',how.__name__)
+            except Exception as e: print(how.__name__,str(e)[:300])
+        print('then at',page.url,'fields',page.evaluate("()=>[...document.querySelectorAll('input')].map(e=>[e.type,e.id,e.className,e.offsetParent!==null])"))
         name.fill('operator'); page.locator('input[type=password]:visible, #txtManualPassword:visible').first.fill(PW); page.keyboard.press('Enter')
         for _ in range(45):
             if any('AuthenticateByName' in u.lower() or 'authenticatebyname' in u.lower() for s,u in asked if s==200): break
