@@ -4,7 +4,7 @@ use emby_adapter::emby::Emby;
 use lemonfiber_fixtures::http::Fake;
 use lemonfiber_fixtures::scratch::Scratch;
 use lemonfiber_ports::http::{Method, Request, Response};
-use lemonfiber_ports::service::{Failure, HoldAside, Household as _};
+use lemonfiber_ports::service::{Failure, HoldAside, Household as _, Locks};
 
 use super::{administrator, reader, ADMIN, BASE, MEMBER};
 
@@ -539,5 +539,5 @@ async fn no_account_is_given_a_number_of_wrong_passwords_emby_keeps_none_of() {
         Err(Failure::Unsupported { .. })
     ));
     let held = client.household().await.unwrap_or_default();
-    assert!(held.len() == 2 && held.iter().all(|one| one.locks.is_none()));
+    assert!(held.len() == 2 && held.iter().all(|one| one.locks == Some(Locks::OwnRule)));
 }

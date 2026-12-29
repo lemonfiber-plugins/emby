@@ -16,7 +16,7 @@ use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Locks, Member,
     NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
     Signed, Unrated,
 };
@@ -139,7 +139,7 @@ impl UserResource {
             name: self.name,
             claimed,
             tells_password: true,
-            locks: None,
+            locks: Some(Locks::OwnRule),
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
