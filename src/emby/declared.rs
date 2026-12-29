@@ -135,6 +135,7 @@ fn declared() -> Declared {
             parameters: TOKEN_PARAMETERS.map(str::to_owned).to_vec(),
             headers: TOKEN_HEADERS.map(str::to_owned).to_vec(),
             fields: Vec::new(),
+            known_at: None,
         },
         locations: Locations {
             stream: playlist(),
