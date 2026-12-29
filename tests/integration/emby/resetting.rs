@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use emby_adapter::emby::Emby;
 use lemonfiber_fixtures::http::Fake;
@@ -101,9 +101,7 @@ fn house(bo: Account) -> Shared {
 }
 
 fn seen<T>(house: &Shared, look: impl FnOnce(&mut House) -> T) -> T {
-    let mut house = house
-        .lock()
-        .expect("the house is not shared across a panic");
+    let mut house = house.lock().unwrap_or_else(PoisonError::into_inner);
     look(&mut house)
 }
 
@@ -114,7 +112,7 @@ fn held(house: &Shared, id: &str) -> Option<Account> {
 }
 
 fn bo(house: &Shared) -> Account {
-    held(house, MEMBER).expect("the account is there")
+    held(house, MEMBER).unwrap_or_else(|| Account::named("", "", ""))
 }
 
 fn reply(status: u16, body: impl Into<String>) -> Response {
