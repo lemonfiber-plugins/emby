@@ -276,21 +276,6 @@ impl Household for Emby {
         resetting::unhold(self, id, aside).await
     }
 
-    async fn claim(&self, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
-        claim(self, name, password, device).await
-    }
-
-    async fn unclaim(&self, id: &str) -> Result<(), Failure> {
-        if !an_account(id) {
-            return Err(self.misshapen("an account"));
-        }
-        let body = serde_json::json!({ "ResetPassword": true }).to_string();
-        let response = self
-            .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
-            .await?;
-        self.endpoint().expect_success(&response)
-    }
-
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
         if !an_account(id) {
             return Err(self.misshapen("an account"));
@@ -529,30 +514,6 @@ async fn locked(emby: &Emby, name: &str) -> Result<bool, Failure> {
         .filter(|user| user.name.to_lowercase() == name.to_lowercase())
         .filter_map(|user| user.policy)
         .any(|policy| policy.locked() && !policy.disabled))
-}
-
-async fn claim(emby: &Emby, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
-    let unclaimed = String::new();
-    let Some(signed) = whoever(emby, name, &unclaimed, device).await? else {
-        return Ok(false);
-    };
-    let body = serde_json::json!({ "NewPw": password }).to_string();
-    let changing = Family::carried(
-        &emby.request(
-            Method::Post,
-            &format!("/Users/{}/Password", signed.id),
-            Some(body),
-        ),
-        &signed.token,
-    );
-    let response = emby.endpoint().send(&changing).await?;
-    emby.endpoint().expect_success(&response)?;
-    let leaving = Family::carried(
-        &emby.request(Method::Post, "/Sessions/Logout", None),
-        &signed.token,
-    );
-    let _ = emby.endpoint().send(&leaving).await;
-    Ok(true)
 }
 
 async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failure> {

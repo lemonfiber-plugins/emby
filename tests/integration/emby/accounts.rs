@@ -132,20 +132,10 @@ async fn an_invitation_emby_answers_unreadably_is_refused() {
 }
 
 #[tokio::test]
-async fn withdrawing_and_unclaiming_name_the_account_and_send_no_password() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(204, ""),
-        Answer::reply(204, ""),
-    ]);
-    let emby = reader(&fake);
-    assert!(emby.withdraw(MEMBER).await.is_ok());
-    assert!(emby.unclaim(MEMBER).await.is_ok());
+async fn withdrawing_names_the_account() {
+    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
+    assert!(reader(&fake).withdraw(MEMBER).await.is_ok());
     assert!(asked(&fake, Method::Delete, &format!("/Users/{MEMBER}")).is_some());
-    assert_eq!(
-        sent(&fake, Method::Post, &format!("/Users/{MEMBER}/Password")),
-        serde_json::json!({ "ResetPassword": true })
-    );
 }
 
 #[tokio::test]
@@ -155,10 +145,6 @@ async fn an_account_that_is_no_id_is_refused_before_emby_is_asked() {
     for id in ["", "../Users", "8"] {
         assert!(matches!(
             emby.withdraw(id).await,
-            Err(Failure::Refused { .. })
-        ));
-        assert!(matches!(
-            emby.unclaim(id).await,
             Err(Failure::Refused { .. })
         ));
     }
@@ -547,53 +533,6 @@ async fn standing_emby_answers_unreadably_is_refused() {
     assert!(reader(&sessions).standing(&member_signed()).await.is_err());
     let user = standing_fake(ITS_SESSION, Answer::reply(200, "not json"));
     assert!(reader(&user).standing(&member_signed()).await.is_err());
-}
-
-#[tokio::test]
-async fn claiming_signs_in_with_no_password_sets_the_first_one_and_leaves() {
-    let first = a_word();
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, signed_in_as_member()),
-        Answer::reply(204, ""),
-        Answer::Silent,
-    ]);
-    assert_eq!(
-        reader(&fake)
-            .claim("bo", &first, "conformance-claim")
-            .await
-            .ok(),
-        Some(true)
-    );
-    assert_eq!(
-        sent(&fake, Method::Post, "/Users/AuthenticateByName"),
-        serde_json::json!({ "Username": "bo", "Pw": "" })
-    );
-    assert_eq!(
-        sent(&fake, Method::Post, &format!("/Users/{MEMBER}/Password")),
-        serde_json::json!({ "NewPw": first })
-    );
-    assert!(asked(&fake, Method::Post, "/Sessions/Logout").is_some());
-}
-
-#[tokio::test]
-async fn an_account_already_claimed_is_not_claimed_again_and_a_refused_password_is_an_error() {
-    let first = a_word();
-    let claimed = Fake::in_turn(vec![Answer::reply(401, "")]);
-    assert_eq!(
-        reader(&claimed)
-            .claim("bo", &first, "conformance-claim")
-            .await
-            .ok(),
-        Some(false)
-    );
-    let refused = Fake::in_turn(vec![
-        Answer::reply(200, signed_in_as_member()),
-        Answer::reply(400, ""),
-    ]);
-    assert!(reader(&refused)
-        .claim("bo", &first, "conformance-claim")
-        .await
-        .is_err());
 }
 
 #[tokio::test]
