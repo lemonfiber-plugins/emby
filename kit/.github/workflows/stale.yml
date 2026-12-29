@@ -1,0 +1,14 @@
+name: stale
+on:
+  schedule:
+    - cron: "17 1 * * *"
+permissions:
+  contents: read
+
+jobs:
+  stale:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: lemonfiber/spec/.github/workflows/stale.yml@d088fc7bdfd43b857cd8ca9c00bb7302b8f9e085 # v1.0.221
