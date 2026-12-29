@@ -1,0 +1,119 @@
+{
+  "fields": {
+    "address": {
+      "type": [
+        "string"
+      ],
+      "required": true
+    },
+    "applied": {
+      "type": [
+        "anyOf(null,ref:InvitationApplied)"
+      ],
+      "required": false
+    },
+    "caution": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "code": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "decline": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "encrypted": {
+      "type": [
+        "boolean|null"
+      ],
+      "required": false
+    },
+    "hours": {
+      "type": [
+        "integer/int64"
+      ],
+      "required": true
+    },
+    "join": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "link": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "link_until": {
+      "type": [
+        "anyOf(null,ref:Instant)"
+      ],
+      "required": false
+    },
+    "linked": {
+      "type": [
+        "ref:Linked"
+      ],
+      "required": true
+    },
+    "name": {
+      "type": [
+        "string"
+      ],
+      "required": true
+    },
+    "rehearsed": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "signed_out": {
+      "type": [
+        "array[ref:ResetSignedOut]"
+      ],
+      "required": true
+    },
+    "standing": {
+      "type": [
+        "ref:InvitationStanding"
+      ],
+      "required": true
+    },
+    "suspended": {
+      "type": [
+        "array[string]"
+      ],
+      "required": true
+    },
+    "unjoinable": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    },
+    "with_code": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "withdrawn": {
+      "type": [
+        "array[string]"
+      ],
+      "required": true
+    }
+  },
+  "variants": []
+}
