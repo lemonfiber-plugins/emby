@@ -1,0 +1,10 @@
+{
+  "recorded_from": "docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
+  "note": "The front door's origin and the console's allowed, and nothing else, and read back.",
+  "request": {"method": "POST", "path": "/lemonfiber/media.serve/v1/allow_origins", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "body_starts_with": "null"
+  }
+}
