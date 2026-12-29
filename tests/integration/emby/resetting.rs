@@ -18,6 +18,13 @@ const NEW: &str = "the one set by the reset";
 
 const LOCKED_AT: i64 = 1_800_000_000_000;
 
+/// Whether an account may be used now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hours {
+    Any,
+    Outside,
+}
+
 /// One account at an Emby.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Account {
@@ -30,8 +37,8 @@ struct Account {
     hidden: bool,
     wrong: i64,
     locked_at: i64,
-    outside_its_hours: bool,
-    used: bool,
+    hours: Hours,
+    used: Option<&'static str>,
     sessions: Vec<String>,
 }
 
@@ -47,14 +54,14 @@ impl Account {
             hidden: false,
             wrong: 0,
             locked_at: 0,
-            outside_its_hours: false,
-            used: false,
+            hours: Hours::Any,
+            used: None,
             sessions: Vec::new(),
         }
     }
 
     fn is_shut(&self) -> bool {
-        self.off || self.locked_at != 0 || self.outside_its_hours
+        self.off || self.locked_at != 0 || self.hours == Hours::Outside
     }
 
     fn opens(&self, password: &str) -> bool {
@@ -72,8 +79,8 @@ impl Account {
                 "EnableRemoteAccess": false,
             },
         });
-        if let Some(held) = held.as_object_mut().filter(|_| self.used) {
-            held.insert("LastActivityDate".to_owned(), "2026-12-01T00:00:00Z".into());
+        if let (Some(held), Some(at)) = (held.as_object_mut(), self.used) {
+            held.insert("LastActivityDate".to_owned(), at.into());
         }
         held
     }
@@ -116,6 +123,12 @@ fn held(house: &Shared, id: &str) -> Option<Account> {
 
 fn bo(house: &Shared) -> Account {
     held(house, MEMBER).unwrap_or_else(|| Account::named("", "", ""))
+}
+
+/// What `body` holds under `key`, where it is text.
+fn text(body: &serde_json::Value, key: &str) -> String {
+    let held = body.get(key).and_then(serde_json::Value::as_str);
+    held.unwrap_or_default().to_owned()
 }
 
 fn reply(status: u16, body: impl Into<String>) -> Response {
@@ -166,9 +179,9 @@ impl House {
             }
             (Method::Post, "/Users/New") => {
                 self.changes += 1;
-                let name = body["Name"].as_str().unwrap_or_default();
+                let name = text(&body, "Name");
                 assert_eq!(body.as_object().map(serde_json::Map::len), Some(1));
-                self.accounts.push(Account::named(BEA, name, ""));
+                self.accounts.push(Account::named(BEA, &name, ""));
                 if self.loses_the_making {
                     return reply(503, "");
                 }
@@ -185,16 +198,13 @@ impl House {
             }
             _ => {
                 self.changes += 1;
-                self.worded(&id, body["NewPw"].as_str().unwrap_or_default())
+                self.worded(&id, &text(&body, "NewPw"))
             }
         }
     }
 
     fn signed_in(&mut self, body: &serde_json::Value) -> Response {
-        let (name, password) = (
-            body["Username"].as_str().unwrap_or_default(),
-            body["Pw"].as_str().unwrap_or_default(),
-        );
+        let (name, password) = (text(body, "Username"), text(body, "Pw"));
         self.opened += 1;
         let token = format!("{:032x}", self.opened);
         let Some(account) = self.accounts.iter_mut().find(|one| one.name == name) else {
@@ -203,7 +213,7 @@ impl House {
         if account.is_shut() {
             return reply(403, "");
         }
-        if !account.opens(password) {
+        if !account.opens(&password) {
             account.wrong += 1;
             return reply(401, "");
         }
@@ -378,7 +388,7 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
 async fn an_account_whose_new_password_is_refused_is_switched_off_again_save_an_administrator() {
     for administers in [false, true] {
         let mut before = Account::named(MEMBER, "bo", OLD);
-        before.outside_its_hours = true;
+        before.hours = Hours::Outside;
         before.administers = administers;
         let house = house(before);
 
@@ -473,7 +483,7 @@ async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_r
         seen(&house, |house| {
             house.cut_after = None;
             for account in house.accounts.iter_mut().filter(|one| one.id == BEA) {
-                account.used = used;
+                account.used = used.then_some("2026-12-01T00:00:00Z");
             }
         });
         let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
