@@ -1,0 +1,57 @@
+name: probe-adapters
+on:
+  push:
+    branches: ['probe/adapters-with-the-link-*']
+permissions:
+  contents: read
+jobs:
+  built:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [kit, jellyfin, emby, plex]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: taiki-e/install-action@75a348306ce8f67c0b06fc62c32a8546140ba955 # cargo-llvm-cov
+        with:
+          tool: cargo-llvm-cov
+      - name: What the core builds in
+        run: |
+          set -euo pipefail
+          held() { rm -rf "core/assets/$1"; git init -q "core/assets/$1"; git -C "core/assets/$1" fetch -q --depth 1 "https://github.com/lemonfiber/$2.git" "$3"; git -C "core/assets/$1" checkout -q FETCH_HEAD; }
+          held plugins lemonfiber-plugins e38105caaff3161dbe2b96c41fad0115dbbf7824
+          held web lemonfiber-web 830de5553a52ceea51dd8d76168aa11cef7373c3
+      - name: Point every part at the trees beside it
+        id: pointed
+        run: |
+          set -euo pipefail
+          for part in kit jellyfin emby plex; do
+            sed -i -E 's#(lemonfiber-[a-z-]+) = \{ git = "https://github.com/lemonfiber/lemonfiber", rev = "[0-9a-f]+"#\1 = { path = "../core/crates/\1"#; s#adapter-kit-jellyfin = \{ git = "[^"]+", rev = "[0-9a-f]+"#adapter-kit-jellyfin = { path = "../kit"#' "$part/Cargo.toml"
+          done
+          grep -n 'path = ' "$PART/Cargo.toml"
+          cd "$PART" && cargo update --workspace || cargo generate-lockfile
+      - name: The core's crates the adapters stand on
+        if: matrix.part == 'kit'
+        run: cd core && cargo test -p lemonfiber-ports -p lemonfiber-contract -p lemonfiber-fixtures 2>&1 | tail -60
+      - if: ${{ !cancelled() && steps.pointed.outcome == 'success' }}
+        run: cd "$PART" && cargo fmt --check
+      - if: ${{ !cancelled() && steps.pointed.outcome == 'success' }}
+        run: cd "$PART" && cargo clippy --all-targets -- -D warnings
+      - if: ${{ !cancelled() && steps.pointed.outcome == 'success' }}
+        run: |
+          cd "$PART"
+          cargo llvm-cov --no-fail-fast --ignore-filename-regex '(^|/)(core|main\.rs)' > /tmp/said 2>&1 || true
+          grep -vE "^(test .* ok$|\s+Compiling|\s+Downloaded)" /tmp/said | tail -400
+          cargo llvm-cov report --ignore-filename-regex '/core/' --show-missing-lines | tail -40
+          ! grep -qE "test result: FAILED|error(\[|:)" /tmp/said
