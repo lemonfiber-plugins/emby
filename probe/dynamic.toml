@@ -1,0 +1,8 @@
+[http.routers.decline]
+rule = "Host(`requests.home.local`)"
+entryPoints = ["websecure"]
+service = "decline"
+[http.routers.decline.tls]
+[http.services.decline.loadBalancer]
+[[http.services.decline.loadBalancer.servers]]
+url = "http://seerr:5055"
