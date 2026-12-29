@@ -37,12 +37,15 @@ const SOURCE_PARAMETER: &str = "MediaSourceId";
 
 const KEYED: &str = "(?:Videos|Audio|LiveTv/LiveRecordings)";
 
-const UNKEYED: &str = "Videos/(?:ActiveEncodings|MergeVersions)(?:/|$)";
+const UNKEYED: &str = "Videos/(?:ActiveEncodings(?:/Delete)?|MergeVersions)/?$";
 
 const PICTURED: &str = "(?:Images|Download|File|ThumbnailSet)";
 
 /// The paths of its first setup, which only lemonfiber asks, past the door.
 const FIRST_SETUP: &str = "Startup(?:/|$)";
+
+/// The paths that name what the library holds without an item in them.
+const UNNAMED: &str = "(?:Items/File|Reports/Items)(?:/|$)";
 
 const BY_NAME: &str = "(?:Artists|Genres|GameGenres|MusicGenres|Persons|Studios)";
 
@@ -122,6 +125,7 @@ fn declared() -> Declared {
             format!("{PREFIXED}/{BY_NAME}/[^/]+/Images(?:/|$)"),
             format!("{PREFIXED}/Sync/JobItems/[^/]+/(?:File|AdditionalFiles)(?:/|$)"),
             format!("{PREFIXED}/{FIRST_SETUP}"),
+            format!("{PREFIXED}/{UNNAMED}"),
         ],
         question: Some(Question {
             method: Method::Get,

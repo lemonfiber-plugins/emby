@@ -259,6 +259,12 @@ async fn a_guard_enforcing_the_declaration_passes_only_what_the_member_may_have(
         ("the first setup with the member's token", "/STARTUP/Configuration".to_owned(), member.to_vec(), false),
         ("a path that only begins like the first setup", "/StartupPage".to_owned(), vec![], true),
         ("the encodings Emby is running", "/Videos/ActiveEncodings".to_owned(), vec![], true),
+        ("an encoding ended", "/emby/Videos/ActiveEncodings/Delete".to_owned(), vec![], true),
+        ("anything else below the encodings", "/Videos/ActiveEncodings/stream".to_owned(), member.to_vec(), false),
+        ("versions merged", "/emby/Videos/MergeVersions".to_owned(), vec![], true),
+        ("anything below the versions merged", "/Videos/MergeVersions/stream".to_owned(), member.to_vec(), false),
+        ("a file that names no item", "/Items/File".to_owned(), member.to_vec(), false),
+        ("a report of the library", "/emby/Reports/Items/Download".to_owned(), vec![], false),
         ("a path serving no item's bytes", "/System/Info/Public".to_owned(), vec![], true),
     ];
     let mut differing = Vec::new();
