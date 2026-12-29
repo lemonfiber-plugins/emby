@@ -44,6 +44,10 @@ const SHUT: u16 = 403;
 
 const GONE: u16 = 404;
 
+/// Why no account is given a number of wrong passwords.
+const NO_NUMBER_PER_ACCOUNT: &str = "Emby locks an account after wrong passwords by a rule of its \
+     own, and keeps no number per account";
+
 /// Why no account is given a password that is none.
 const NO_PASSWORD: &str = "no password was given for the account";
 
@@ -135,6 +139,7 @@ impl UserResource {
             name: self.name,
             claimed,
             tells_password: true,
+            locks: None,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -261,6 +266,10 @@ impl Household for Emby {
 
     async fn reset(&self, id: &str, password: &str, owed: bool) -> Result<(), Failure> {
         resetting::reset(self, id, password, owed).await
+    }
+
+    async fn lock_after(&self, _id: &str, _wrong: u32) -> Result<(), Failure> {
+        Err(Family::unsupported(NO_NUMBER_PER_ACCOUNT))
     }
 
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {

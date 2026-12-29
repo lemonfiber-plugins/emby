@@ -529,3 +529,15 @@ async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_s
     assert!(left.is_some_and(|bea| bea.opens(NEW) && !bea.opens("") && bea.hidden));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
 }
+
+#[tokio::test]
+async fn no_account_is_given_a_number_of_wrong_passwords_emby_keeps_none_of() {
+    let house = house(Account::named(MEMBER, "bo", OLD));
+    let client = asking(&house);
+    assert!(matches!(
+        client.lock_after(MEMBER, 5).await,
+        Err(Failure::Unsupported { .. })
+    ));
+    let held = client.household().await.unwrap_or_default();
+    assert!(held.len() == 2 && held.iter().all(|one| one.locks.is_none()));
+}
