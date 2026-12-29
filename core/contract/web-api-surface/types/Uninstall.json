@@ -1,0 +1,29 @@
+{
+  "fields": {
+    "manifest": {
+      "type": [
+        "ref:UninstallManifest"
+      ],
+      "required": true
+    },
+    "rehearsed": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "removal": {
+      "type": [
+        "ref:UninstallRemoval"
+      ],
+      "required": true
+    },
+    "still_going": {
+      "type": [
+        "array[ref:StillGoing]"
+      ],
+      "required": false
+    }
+  },
+  "variants": []
+}
