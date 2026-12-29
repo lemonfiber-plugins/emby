@@ -2,6 +2,23 @@
   "admin": {
     "disabled": true
   },
+  "logging": {
+    "logs": {
+      "default": {
+        "encoder": {
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          },
+          "fields": {
+            "request>uri": {
+              "filter": "delete"
+            }
+          }
+        }
+      }
+    }
+  },
   "apps": {
     "http": {
       "http_port": 8080,
