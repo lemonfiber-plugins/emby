@@ -1,0 +1,45 @@
+name: probe-held
+on:
+  push:
+    branches: ['probe/held-*']
+permissions:
+  contents: read
+concurrency:
+  group: probe-held
+  cancel-in-progress: true
+jobs:
+  held:
+    name: ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {server: jellyfin-10, part: jellyfin, locks: false, image: 'docker.io/jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db'}
+          - {server: jellyfin-12, part: jellyfin, locks: true, image: 'docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771'}
+          - {server: emby, part: emby, locks: true, image: 'docker.io/emby/embyserver@sha256:71bbeb6916beea15ccd81c4ea85de0b5e83bce3ee8584dc66a313aef16df3a09'}
+    env:
+      PART: ${{ matrix.part }}
+      IMAGE: ${{ matrix.image }}
+      LOCKS: ${{ matrix.locks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+      - name: The adapter
+        run: |
+          set -euo pipefail
+          mkdir -p core/assets/plugins core/assets/web
+          sed -i -E 's#(lemonfiber-[a-z-]+) = \{ git = "https://github.com/lemonfiber/lemonfiber", rev = "[0-9a-f]+"#\1 = { path = "../core/crates/\1"#; s#adapter-kit-jellyfin = \{ git = "[^"]+", rev = "[0-9a-f]+"#adapter-kit-jellyfin = { path = "../kit"#' kit/Cargo.toml "$PART/Cargo.toml"
+          cd "$PART"
+          cargo update --workspace
+          cargo build --bin "${PART}-adapter"
+          cp "target/debug/${PART}-adapter" /tmp/adapter-bin
+      - name: A held member is let in again
+        run: python3 -u held.py
+      - if: failure()
+        run: docker logs media 2>&1 | tail -60
