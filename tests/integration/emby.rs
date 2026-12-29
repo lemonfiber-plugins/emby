@@ -75,6 +75,7 @@ mod opening;
 mod policies;
 mod recounting;
 mod references;
+mod resetting;
 mod screening;
 mod serving;
 mod sessions;

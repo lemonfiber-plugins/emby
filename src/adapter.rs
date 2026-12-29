@@ -21,7 +21,7 @@ pub const UPSTREAM: &str = "Emby Server";
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
 /// The minor of `identity.source` this adapter answers.
-const IDENTITY_MINOR: u32 = 2;
+const IDENTITY_MINOR: u32 = 3;
 
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]

@@ -53,6 +53,12 @@ pub(in super::super) enum Edit<'a> {
     /// An administrator no more, and otherwise as it was.
     Demote,
     Hide,
+    /// Switched on, its wrong passwords and its lock forgotten.
+    Open,
+    /// An administrator, and otherwise as it was.
+    Promote,
+    /// Its lock and its wrong passwords forgotten, and otherwise as it was.
+    Unlock,
 }
 
 pub(in super::super) async fn rewritten(
@@ -136,9 +142,8 @@ fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, F
         Edit::Allow(allowed) => narrowed(&mut policy, allowed),
         Edit::Claimable(allowed) => {
             narrowed(&mut policy, allowed);
+            unlocked(&mut policy);
             policy.insert(DISABLED.to_owned(), false.into());
-            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
-            policy.insert(LOCKED_OUT_AT.to_owned(), 0.into());
         }
         Edit::Suspend => {
             policy.insert(ADMINISTRATOR.to_owned(), false.into());
@@ -151,8 +156,21 @@ fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, F
         Edit::Hide => {
             policy.insert(HIDDEN.to_owned(), true.into());
         }
+        Edit::Open => {
+            unlocked(&mut policy);
+            policy.insert(DISABLED.to_owned(), false.into());
+        }
+        Edit::Promote => {
+            policy.insert(ADMINISTRATOR.to_owned(), true.into());
+        }
+        Edit::Unlock => unlocked(&mut policy),
     }
     Ok(serde_json::Value::Object(policy).to_string())
+}
+
+fn unlocked(policy: &mut serde_json::Map<String, serde_json::Value>) {
+    policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
+    policy.insert(LOCKED_OUT_AT.to_owned(), 0.into());
 }
 
 fn narrowed(policy: &mut serde_json::Map<String, serde_json::Value>, allowed: &Allowed) {
