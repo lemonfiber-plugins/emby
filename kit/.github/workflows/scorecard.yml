@@ -1,0 +1,19 @@
+# The supply-chain posture check (Q-R56, Q-R59), called from spec.
+name: scorecard
+on:
+  workflow_dispatch:
+  branch_protection_rule:
+  schedule:
+    - cron: "26 6 * * 1"
+permissions:
+  contents: read
+jobs:
+  scorecard:
+    permissions:
+      security-events: write
+      id-token: write
+      contents: read
+      actions: read
+    secrets:
+      SCORECARD_TOKEN: ${{ secrets.SCORECARD_TOKEN }}
+    uses: lemonfiber/spec/.github/workflows/scorecard.yml@d088fc7bdfd43b857cd8ca9c00bb7302b8f9e085 # v1.0.221
