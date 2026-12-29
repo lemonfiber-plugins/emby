@@ -1,0 +1,34 @@
+{
+  "capability": "stream.guard",
+  "files": [
+    {
+      "path": "stream.guard/v1/openapi.json",
+      "sha256": "e9d935cb373add308541f868d1cba65c7b74de0d4863c3caa89f965b36009eaa"
+    },
+    {
+      "path": "stream.guard/v1/operations/guard.json",
+      "sha256": "653446b6a307d68f2838d513d607fb36fd7fe449449cf4b1970d3fccc6890aad"
+    },
+    {
+      "path": "stream.guard/v1/operations/guarding.json",
+      "sha256": "7e8601955d5176a2631d6b6e5afe0b61a3eb35f513abece9a85712c986f66dcc"
+    },
+    {
+      "path": "stream.guard/v1/operations/certificate.json",
+      "sha256": "67ad903a96111b385b8bcf97e777a0581d0c47c4dbb8006793534a31661993ec"
+    },
+    {
+      "path": "stream.guard/v1/operations/tried.json",
+      "sha256": "53ab91daeb82611874873b81dfa24ea37c146eda19e6b67c5ae4e5826398e849"
+    },
+    {
+      "path": "stream.guard/v1/holds.json",
+      "sha256": "40bfc3c15bf548774b7013e62ec2124e6b044ee7a7766627c604818ba40c72aa"
+    },
+    {
+      "path": "stream.guard/v1/conformance.json",
+      "sha256": "cc12eb13bac592942cfcbb190a326bd3317f5bb6f1813964596effb22b35d9d9"
+    }
+  ],
+  "major": 1
+}
