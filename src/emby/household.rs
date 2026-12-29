@@ -134,6 +134,7 @@ impl UserResource {
             id: self.id,
             name: self.name,
             claimed,
+            tells_password: true,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,

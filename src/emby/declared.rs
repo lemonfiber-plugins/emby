@@ -134,6 +134,7 @@ fn declared() -> Declared {
             shape: HEX.to_owned(),
             parameters: TOKEN_PARAMETERS.map(str::to_owned).to_vec(),
             headers: TOKEN_HEADERS.map(str::to_owned).to_vec(),
+            fields: Vec::new(),
         },
         locations: Locations {
             stream: playlist(),
