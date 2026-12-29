@@ -1,0 +1,54 @@
+{
+  "capability": "invite.decline",
+  "files": [
+    {
+      "path": "invite.decline/v1/openapi.json",
+      "sha256": "62f28e0159dd505a4079d085cc324284c1e1d7ceb5f1c972f544773ba382ca3b"
+    },
+    {
+      "path": "invite.decline/v1/operations/hold.json",
+      "sha256": "acc96ab8ca187a01674591a0f85a5fd515acddfb1309036d6629b5528b36fd5d"
+    },
+    {
+      "path": "invite.decline/v1/operations/held.json",
+      "sha256": "8f1f8c2c948df65cdd05b99b44ef2ff28985154606e2f3defebba1f548864d07"
+    },
+    {
+      "path": "invite.decline/v1/operations/apply_invitations.json",
+      "sha256": "3bd4b76809589252f4b27e27067a930120ad72bd13653bc6fe999f4b65b6e7bb"
+    },
+    {
+      "path": "invite.decline/v1/operations/refusals.json",
+      "sha256": "7291292cad77516763a537853292027e78b143dfced60c72c7c46621499d7b1e"
+    },
+    {
+      "path": "invite.decline/v1/operations/lapses.json",
+      "sha256": "1a9e683081e7e32cc29e8dfdfc8aa2c1974d5e36da67e045cd24885204d018cc"
+    },
+    {
+      "path": "invite.decline/v1/operations/claim.json",
+      "sha256": "1bb43aa5189868ec2dc50f2762ead9572af2fa6ce52020b0e1b705ab7f368f74"
+    },
+    {
+      "path": "invite.decline/v1/operations/claims.json",
+      "sha256": "e466b362ab336c9997de2ee8071364aec85e1cad1bc9cae6e883cd54f2824ca6"
+    },
+    {
+      "path": "invite.decline/v1/operations/locks.json",
+      "sha256": "950ab9f3c08a4cf597af7c20b2cddcf8c30e9bb1df2160fd35ae783457fd5261"
+    },
+    {
+      "path": "invite.decline/v1/operations/page.json",
+      "sha256": "ad3f13b3c91844fbc6f36eb74369a931ce46edaa355ec1d3f2e19c98aa871fba"
+    },
+    {
+      "path": "invite.decline/v1/holds.json",
+      "sha256": "706384428a8db50194338f0191dcb2952e7bdee267be69b6edcdf1cc54935ede"
+    },
+    {
+      "path": "invite.decline/v1/conformance.json",
+      "sha256": "7dcb835444d92c97d4c5adf69d55e9c28ef3b1538040411d17b769699be3e3e8"
+    }
+  ],
+  "major": 1
+}
