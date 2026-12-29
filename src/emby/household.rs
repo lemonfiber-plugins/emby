@@ -9,6 +9,7 @@ use async_trait::async_trait;
 
 use super::{configured, rating, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
 use adapter_kit_jellyfin::client::Dialect;
+use adapter_kit_jellyfin::clock;
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
@@ -399,6 +400,19 @@ impl Making for Emby {
 
     async fn accounts(&self) -> Result<Vec<Member>, Failure> {
         self.household().await
+    }
+
+    async fn clock(&self) -> Result<Option<Instant>, Failure> {
+        clock::now(&self.server).await
+    }
+
+    async fn made_at(&self, id: &str, _since: Instant) -> Result<Option<Instant>, Failure> {
+        Ok(resetting::held(self, id).await?.created)
+    }
+
+    async fn taken_up(&self, id: &str, password: &str) -> Result<(), Failure> {
+        resetting::given(self, id, password).await?;
+        policy::rewritten(self, id, &policy::Edit::Hide).await
     }
 
     async fn made(&self, name: &str, _password: &str) -> Result<Member, Failure> {

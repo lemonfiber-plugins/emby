@@ -64,6 +64,7 @@ impl Account {
     fn written(&self) -> serde_json::Value {
         let mut held = serde_json::json!({
             "Id": self.id, "Name": self.name, "HasPassword": !self.password.is_empty(),
+            "DateCreated": "2026-12-29T00:48:15.9Z",
             "Policy": {
                 "IsAdministrator": self.administers, "IsDisabled": self.off,
                 "IsHidden": self.hidden, "AuthenticationProviderId": self.provider,
@@ -85,6 +86,7 @@ struct House {
     changes: usize,
     cut_after: Option<usize>,
     opened: usize,
+    loses_the_making: bool,
 }
 
 type Shared = Arc<Mutex<House>>;
@@ -97,6 +99,7 @@ fn house(bo: Account) -> Shared {
         changes: 0,
         cut_after: None,
         opened: 0,
+        loses_the_making: false,
     }))
 }
 
@@ -147,6 +150,13 @@ impl House {
                 }
                 reply(204, "")
             }
+            (Method::Get, "/System/Info/Public") => Response {
+                headers: vec![(
+                    "Date".to_owned(),
+                    "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
+                )],
+                ..reply(200, "{}")
+            },
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
             }
@@ -159,6 +169,9 @@ impl House {
                 let name = body["Name"].as_str().unwrap_or_default();
                 assert_eq!(body.as_object().map(serde_json::Map::len), Some(1));
                 self.accounts.push(Account::named(BEA, name, ""));
+                if self.loses_the_making {
+                    return reply(503, "");
+                }
                 self.read(BEA)
             }
             (Method::Get, _) => self.read(&id),
@@ -483,4 +496,26 @@ async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_r
     nowhere
         .putting_right(Arc::new(lemonfiber_fixtures::heard::Heard::default()))
         .await;
+}
+
+#[tokio::test]
+async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_same_invitation() {
+    let dir = Scratch::new("emby-unanswered");
+    let house = house(Account::named(MEMBER, "bo", OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| house.loses_the_making = true);
+
+    let told = client.invite("bea", Some(NEW)).await.err();
+
+    assert!(told.is_some_and(|why| why.to_string().contains("invited again")));
+    let left = held(&house, BEA);
+    assert!(left.is_some_and(|bea| bea.off));
+
+    seen(&house, |house| house.loses_the_making = false);
+    let taken = client.invite("bea", Some(NEW)).await.ok();
+
+    assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
+    let left = held(&house, BEA);
+    assert!(left.is_some_and(|bea| bea.opens(NEW) && !bea.opens("") && bea.hidden));
+    assert_eq!(seen(&house, |house| house.accounts.len()), 3);
 }

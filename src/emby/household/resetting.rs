@@ -29,7 +29,7 @@ const STILL_ON: &str = "Emby refused the new password at a sign-in, and the acco
      switched off again";
 
 /// The account `id`, as Emby holds it.
-async fn held(emby: &Emby, id: &str) -> Result<UserResource, Failure> {
+pub(super) async fn held(emby: &Emby, id: &str) -> Result<UserResource, Failure> {
     if !an_account(id) {
         return Err(emby.misshapen("an account"));
     }
@@ -63,13 +63,18 @@ pub(super) async fn reset(
         return Err(emby.endpoint().refused(NOT_OWED));
     }
     emby.untried(id)?;
-    worded(emby, id, password).await?;
-    policy::rewritten(emby, id, &Edit::Open).await?;
+    given(emby, id, password).await?;
     proved(emby, &account, password).await?;
     if owed && !administers {
         policy::rewritten(emby, id, &Edit::Promote).await?;
     }
     Ok(())
+}
+
+/// Have the account `id` open with `password` alone.
+pub(super) async fn given(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
+    worded(emby, id, password).await?;
+    policy::rewritten(emby, id, &Edit::Open).await
 }
 
 /// Set the password of the account `id`, which ends every session it has.
