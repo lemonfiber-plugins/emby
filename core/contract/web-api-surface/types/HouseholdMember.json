@@ -1,0 +1,95 @@
+{
+  "fields": {
+    "access": {
+      "type": [
+        "ref:MemberAccess"
+      ],
+      "required": true
+    },
+    "asking": {
+      "type": [
+        "anyOf(null,ref:MemberAsking)"
+      ],
+      "required": false
+    },
+    "chosen": {
+      "type": [
+        "anyOf(null,ref:PasswordChosen)"
+      ],
+      "required": false
+    },
+    "claimed": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "code_used": {
+      "type": [
+        "anyOf(null,ref:Instant)"
+      ],
+      "required": false
+    },
+    "invited_at": {
+      "type": [
+        "anyOf(null,ref:Instant)"
+      ],
+      "required": false
+    },
+    "last_seen": {
+      "type": [
+        "anyOf(null,ref:Instant)"
+      ],
+      "required": false
+    },
+    "link_until": {
+      "type": [
+        "anyOf(null,ref:Instant)"
+      ],
+      "required": false
+    },
+    "locked": {
+      "type": [
+        "anyOf(null,ref:MemberLocked)"
+      ],
+      "required": false
+    },
+    "name": {
+      "type": [
+        "string"
+      ],
+      "required": true
+    },
+    "requests": {
+      "type": [
+        "array[ref:MemberRequest]"
+      ],
+      "required": true
+    },
+    "standing": {
+      "type": [
+        "ref:MemberStanding"
+      ],
+      "required": true
+    },
+    "to_hand_over": {
+      "type": [
+        "array[string]"
+      ],
+      "required": true
+    },
+    "way_in": {
+      "type": [
+        "anyOf(null,ref:WayIn)"
+      ],
+      "required": false
+    },
+    "way_said": {
+      "type": [
+        "null|string"
+      ],
+      "required": false
+    }
+  },
+  "variants": []
+}
