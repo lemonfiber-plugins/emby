@@ -1,7 +1,7 @@
 use lemonfiber_fixtures::http::Fake;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Addressee, Answers, Declared, Declaring as _, Held, Presentation, MAY,
+    Addressee, Answers, Declared, Declaring as _, Held, Presentation, TokenField, MAY,
 };
 
 use super::emby;
@@ -164,6 +164,36 @@ async fn the_guard_asks_the_adapter_and_presents_the_token_where_emby_reads_it_f
             vec!["api_key".to_owned(), "X-Emby-Token".to_owned()],
             vec!["X-MediaBrowser-Token".to_owned()]
         ))
+    );
+}
+
+#[tokio::test]
+async fn every_field_of_a_header_a_token_is_read_from_is_declared() {
+    let token = declared().await.map(|declared| declared.token);
+    let fields = token.as_ref().map(|token| {
+        let named = |field: &TokenField| {
+            (
+                field.header.clone(),
+                field.schemes.join(" "),
+                field.field.clone(),
+            )
+        };
+        token.fields.iter().map(named).collect::<Vec<_>>()
+    });
+    let list = |header: &str| {
+        (
+            header.to_owned(),
+            "MediaBrowser Emby".to_owned(),
+            "Token".to_owned(),
+        )
+    };
+    assert_eq!(
+        fields,
+        Some(vec![list("Authorization"), list("X-Emby-Authorization")])
+    );
+    assert_eq!(
+        token.and_then(|token| token.known_at).as_deref(),
+        Some("/System/Endpoint")
     );
 }
 

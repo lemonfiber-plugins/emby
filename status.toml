@@ -34,4 +34,5 @@ requirement = [
   { id = "F14-R30", state = "done", evidence = ["src/emby/setup.rs", "tests/integration/emby/setting_up.rs::the_password_is_replaced_signed_in_with_the_one_in_force_and_proved_with_the_new_one", "conformance/identity.source@1/replace_admin_password-answers.json"] },
   { id = "ARCH-R30", state = "done", evidence = ["plugin.toml::shape       = \"render\""] },
   { id = "ARCH-R988", state = "done", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
+  { id = "ARCH-R1039", state = "done", evidence = ["src/emby/declared.rs::const TOKEN_FIELDS", "tests/integration/emby/declaring.rs::every_field_of_a_header_a_token_is_read_from_is_declared"] },
 ]
