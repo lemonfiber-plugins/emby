@@ -24,13 +24,38 @@ fn furnished(media_type: &str, held: bool) -> Furnished {
     }
 }
 
+/// What Emby can make a library of any kind with: one fetcher on by default and one off for
+/// a film, and only pictures for a set of them.
+const AVAILABLE: &str = r#"{"TypeOptions":[
+    {"Type":"Movie",
+     "MetadataFetchers":[{"Name":"TheMovieDb","DefaultEnabled":true},{"Name":"The Open Movie Database","DefaultEnabled":false}],
+     "ImageFetchers":[{"Name":"TheTVDB","DefaultEnabled":true},{"Name":"FanArt"},{"Name":"TheMovieDb","DefaultEnabled":true}],
+     "DefaultImageOptions":[{"Type":"Primary","Limit":1,"MinWidth":0}]},
+    {"Type":"BoxSet","ImageFetchers":[{"Name":"FanArt","DefaultEnabled":true}]}
+]}"#;
+
 fn holding(libraries: &str, folder_there: u16, added: u16) -> std::sync::Arc<Fake> {
+    offering(
+        Answer::reply(200, AVAILABLE),
+        libraries,
+        folder_there,
+        added,
+    )
+}
+
+fn offering(
+    available: Answer,
+    libraries: &str,
+    folder_there: u16,
+    added: u16,
+) -> std::sync::Arc<Fake> {
     Fake::by_route(vec![
         (
             Method::Post,
             "/Users/AuthenticateByName",
             Answer::reply(200, SIGNED_IN),
         ),
+        (Method::Get, "/Libraries/AvailableOptions", available),
         (
             Method::Get,
             "/Library/VirtualFolders",
@@ -93,9 +118,64 @@ async fn a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_l
             "CollectionType": "movies",
             "Paths": [MOVIES],
             "RefreshLibrary": true,
-            "LibraryOptions": {}
+            "LibraryOptions": { "TypeOptions": [
+                {
+                    "Type": "Movie",
+                    "MetadataFetchers": ["TheMovieDb"],
+                    "MetadataFetcherOrder": ["TheMovieDb"],
+                    "ImageFetchers": ["TheTVDB", "TheMovieDb"],
+                    "ImageFetcherOrder": ["TheTVDB", "TheMovieDb"],
+                    "ImageOptions": [{ "Type": "Primary", "Limit": 1, "MinWidth": 0 }],
+                },
+                {
+                    "Type": "BoxSet",
+                    "MetadataFetchers": [],
+                    "MetadataFetcherOrder": [],
+                    "ImageFetchers": ["FanArt"],
+                    "ImageFetcherOrder": ["FanArt"],
+                    "ImageOptions": [],
+                },
+            ] }
         })
     );
+    let offered: Vec<String> = fake
+        .requests()
+        .into_iter()
+        .map(|asked| asked.url)
+        .filter(|url| url.contains("/Libraries/AvailableOptions"))
+        .collect();
+    assert_eq!(
+        offered,
+        ["http://127.0.0.1:8096/Libraries/AvailableOptions?LibraryContentType=movies"]
+    );
+}
+
+#[tokio::test]
+async fn no_library_is_made_where_emby_names_nothing_to_fetch_its_titles_from() {
+    let off = r#"{"TypeOptions":[{"Type":"Movie","MetadataFetchers":[{"Name":"TheMovieDb","DefaultEnabled":false}],"ImageFetchers":[{"Name":"FanArt","DefaultEnabled":true}]}]}"#;
+    for available in [
+        Answer::reply(200, "{}"),
+        Answer::reply(200, off),
+        Answer::reply(200, "not json"),
+        Answer::reply(500, ""),
+        Answer::Silent,
+    ] {
+        let fake = offering(available, "[]", 204, 204);
+        assert!(reader(&fake)
+            .furnish(&[filed("movies", MOVIES)])
+            .await
+            .is_err());
+        assert!(!written(&fake)
+            .iter()
+            .any(|(_, url)| url.contains("/Library/VirtualFolders")));
+    }
+    let told = reader(&offering(Answer::reply(200, off), "[]", 204, 204))
+        .furnish(&[filed("movies", MOVIES)])
+        .await;
+    assert!(matches!(
+        told,
+        Err(Failure::Refused { detail, .. }) if detail.contains("titles of Movies")
+    ));
 }
 
 #[tokio::test]
