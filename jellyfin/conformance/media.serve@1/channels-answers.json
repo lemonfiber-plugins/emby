@@ -1,0 +1,10 @@
+{
+  "recorded_from": "docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
+  "note": "The channels the household's first account may watch: none, since Jellyfin has no tuner.",
+  "request": {"method": "POST", "path": "/lemonfiber/media.serve/v1/channels", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": []
+  }
+}
