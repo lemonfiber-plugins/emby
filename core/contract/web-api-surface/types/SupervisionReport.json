@@ -1,0 +1,53 @@
+{
+  "fields": {
+    "forms": {
+      "type": [
+        "array[string]"
+      ],
+      "required": true
+    },
+    "outside": {
+      "type": [
+        "array[ref:Unguarded]"
+      ],
+      "required": true
+    },
+    "reason": {
+      "type": [
+        "string"
+      ],
+      "required": true
+    },
+    "rehearsed": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "services": {
+      "type": [
+        "array[string]"
+      ],
+      "required": true
+    },
+    "stopped": {
+      "type": [
+        "boolean"
+      ],
+      "required": true
+    },
+    "unstopped": {
+      "type": [
+        "array[ref:Unstopped]"
+      ],
+      "required": true
+    },
+    "would": {
+      "type": [
+        "anyOf(null,ref:Vigil)"
+      ],
+      "required": false
+    }
+  },
+  "variants": []
+}

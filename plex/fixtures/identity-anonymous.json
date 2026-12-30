@@ -1,0 +1,12 @@
+{
+  "recorded_from": "docker.io/plexinc/pms-docker@sha256:e0ab27395614a8e1a4fdf84c6bc60ac664915cfdde70c52d030c7728a1c48e14",
+  "note": "A fresh instance of this image, never claimed: no plex.tv account and no token. This is what an operator's Plex answers between install and the first-run flow, to a caller presenting nothing. Asked from another device on the server's own private network, 10.232.0.0/24. Public server information, answered to every caller. `claimed` is false, which is the answer `plex:claimed` exists to catch.",
+  "request": {"method": "GET", "path": "/identity", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {
+      "MediaContainer": {"apiVersion": "1.2.3", "claimed": false, "machineIdentifier": "919db4b1302edaecbd72cec9da36f1816a0846cb", "size": 0, "startState": "startingPlugins", "version": "1.43.4.10903-e5521bd8c"}
+    }
+  }
+}
