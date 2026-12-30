@@ -1,0 +1,19 @@
+name: probe-emby-log
+on:
+  push:
+    branches: [probe/emby-log]
+permissions:
+  contents: read
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: docker.io/emby/embyserver@sha256:71bbeb6916beea15ccd81c4ea85de0b5e83bce3ee8584dc66a313aef16df3a09
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker pull -q "$IMAGE" && python3 lag.py
+      - if: always()
+        run: docker rm -fv media
