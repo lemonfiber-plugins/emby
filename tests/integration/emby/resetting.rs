@@ -1,7 +1,8 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use emby_adapter::emby::Emby;
 use lemonfiber_fixtures::http::Fake;
+use lemonfiber_fixtures::passwords::{a_password, another_password};
 use lemonfiber_fixtures::scratch::Scratch;
 use lemonfiber_ports::http::{Method, Request, Response};
 use lemonfiber_ports::service::{Failure, HoldAside, Household as _};
@@ -12,9 +13,13 @@ const OWN: &str = "Emby.Server.Implementations.Library.DefaultAuthenticationProv
 
 const BEA: &str = "c1d2c1d2c1d2c1d2c1d2c1d2c1d2c1d2";
 
-const OLD: &str = "the older one";
+static OLD: LazyLock<String> = LazyLock::new(a_password);
 
-const NEW: &str = "the one set by the reset";
+static NEW: LazyLock<String> = LazyLock::new(another_password);
+
+fn no_password() -> String {
+    String::new()
+}
 
 const LOCKED_AT: i64 = 1_800_000_000_000;
 
@@ -122,7 +127,7 @@ fn held(house: &Shared, id: &str) -> Option<Account> {
 }
 
 fn bo(house: &Shared) -> Account {
-    held(house, MEMBER).unwrap_or_else(|| Account::named("", "", ""))
+    held(house, MEMBER).unwrap_or_else(|| Account::named("", "", &no_password()))
 }
 
 /// What `body` holds under `key`, where it is text.
@@ -181,7 +186,8 @@ impl House {
                 self.changes += 1;
                 let name = text(&body, "Name");
                 assert_eq!(body.as_object().map(serde_json::Map::len), Some(1));
-                self.accounts.push(Account::named(BEA, &name, ""));
+                self.accounts
+                    .push(Account::named(BEA, &name, &no_password()));
                 if self.loses_the_making {
                     return reply(503, "");
                 }
@@ -280,7 +286,7 @@ fn detail(outcome: Result<(), Failure>) -> String {
 /// An account in each state a reset may meet, and whether it is owed the right.
 fn met() -> Vec<(&'static str, Account, bool)> {
     let plain = || {
-        let mut bo = Account::named(MEMBER, "bo", OLD);
+        let mut bo = Account::named(MEMBER, "bo", &OLD);
         bo.sessions.push("television".to_owned());
         bo
     };
@@ -319,12 +325,12 @@ async fn a_reset_leaves_the_new_password_alone_and_ends_every_session() {
     for (what, before, owed) in met() {
         let house = house(before);
         assert!(
-            asking(&house).reset(MEMBER, NEW, owed).await.is_ok(),
+            asking(&house).reset(MEMBER, &NEW, owed).await.is_ok(),
             "{what}"
         );
         let after = bo(&house);
         assert!(
-            after.opens(NEW) && !after.opens(OLD) && !after.opens(""),
+            after.opens(&NEW) && !after.opens(&OLD) && !after.opens(&no_password()),
             "{what}"
         );
         assert_eq!(after.sessions, Vec::<String>::new(), "{what}");
@@ -338,19 +344,19 @@ async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finishe
         for cut in 0..4 {
             let house = house(before.clone());
             seen(&house, |house| house.cut_after = Some(cut));
-            let _ = asking(&house).reset(MEMBER, NEW, owed).await;
+            let _ = asking(&house).reset(MEMBER, &NEW, owed).await;
             let left = bo(&house);
             assert!(
-                left == before || !left.opens(""),
+                left == before || !left.opens(&no_password()),
                 "{what}, cut off after {cut}: {left:?}"
             );
 
             seen(&house, |house| house.cut_after = None);
-            let again = asking(&house).reset(MEMBER, NEW, owed).await;
+            let again = asking(&house).reset(MEMBER, &NEW, owed).await;
             let after = bo(&house);
             assert!(again.is_ok(), "{what}, cut off after {cut}: {again:?}");
             assert!(
-                after.opens(NEW) && !after.opens(OLD) && !after.opens(""),
+                after.opens(&NEW) && !after.opens(&OLD) && !after.opens(&no_password()),
                 "{what}, cut off after {cut}: {after:?}"
             );
             assert_eq!(after.administers, owed, "{what}, cut off after {cut}");
@@ -360,46 +366,51 @@ async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finishe
 
 #[tokio::test]
 async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
-    let mut administrator = Account::named(MEMBER, "bo", OLD);
+    let mut administrator = Account::named(MEMBER, "bo", &OLD);
     administrator.administers = true;
     let of_one = house(administrator.clone());
-    let told = detail(asking(&of_one).reset(MEMBER, NEW, false).await);
+    let told = detail(asking(&of_one).reset(MEMBER, &NEW, false).await);
     assert!(told.contains("nothing was changed"), "{told}");
     assert_eq!(bo(&of_one), administrator);
 
-    let mut elsewhere = Account::named(MEMBER, "bo", OLD);
+    let mut elsewhere = Account::named(MEMBER, "bo", &OLD);
     elsewhere.provider = "A.Plugin.Of.Its.Own".to_owned();
     let outside = house(elsewhere.clone());
     assert!(matches!(
-        asking(&outside).reset(MEMBER, NEW, false).await,
+        asking(&outside).reset(MEMBER, &NEW, false).await,
         Err(Failure::Unsupported { detail, .. }) if detail.contains("not kept at Emby")
     ));
     assert_eq!(bo(&outside), elsewhere);
 
-    let plain = house(Account::named(MEMBER, "bo", OLD));
-    let told = detail(asking(&plain).reset(ADMIN, NEW, true).await);
+    let plain = house(Account::named(MEMBER, "bo", &OLD));
+    let told = detail(asking(&plain).reset(ADMIN, &NEW, true).await);
     assert!(told.contains("lemonfiber itself"), "{told}");
-    assert!(detail(asking(&plain).reset(MEMBER, "", false).await).contains("no password"));
-    assert!(detail(asking(&plain).reset("../bo", NEW, false).await).contains("an account"));
+    assert!(
+        detail(asking(&plain).reset(MEMBER, &no_password(), false).await).contains("no password")
+    );
+    assert!(detail(asking(&plain).reset("../bo", &NEW, false).await).contains("an account"));
     assert_eq!(seen(&plain, |house| house.changes), 0);
 }
 
 #[tokio::test]
 async fn an_account_whose_new_password_is_refused_is_switched_off_again_save_an_administrator() {
     for administers in [false, true] {
-        let mut before = Account::named(MEMBER, "bo", OLD);
+        let mut before = Account::named(MEMBER, "bo", &OLD);
         before.hours = Hours::Outside;
         before.administers = administers;
         let house = house(before);
 
-        let told = detail(asking(&house).reset(MEMBER, NEW, administers).await);
+        let told = detail(asking(&house).reset(MEMBER, &NEW, administers).await);
 
         let expected = if administers {
             "was not switched off"
         } else {
             "is switched off"
         };
-        assert!(told.contains(expected) && !told.contains(NEW), "{told}");
+        assert!(
+            told.contains(expected) && !told.contains(NEW.as_str()),
+            "{told}"
+        );
         assert_eq!(bo(&house).off, !administers);
         assert_eq!(bo(&house).administers, administers);
     }
@@ -415,7 +426,7 @@ fn aside(provider: &str) -> HoldAside {
 #[tokio::test]
 async fn lifting_a_hold_ends_the_lock_and_switches_nothing_on() {
     for off in [false, true] {
-        let mut before = Account::named(MEMBER, "bo", OLD);
+        let mut before = Account::named(MEMBER, "bo", &OLD);
         before.locked_at = LOCKED_AT;
         before.wrong = 10;
         before.off = off;
@@ -431,7 +442,7 @@ async fn lifting_a_hold_ends_the_lock_and_switches_nothing_on() {
 
 #[tokio::test]
 async fn an_account_not_locked_is_left_alone_and_no_provider_emby_does_not_name_is_taken() {
-    let mut plain = Account::named(MEMBER, "bo", OLD);
+    let mut plain = Account::named(MEMBER, "bo", &OLD);
     plain.wrong = 3;
     let house = house(plain.clone());
     let client = asking(&house);
@@ -450,24 +461,25 @@ async fn an_account_not_locked_is_left_alone_and_no_provider_emby_does_not_name_
 #[tokio::test]
 async fn an_account_made_with_a_password_holds_it_from_the_next_call_and_is_hidden() {
     let dir = Scratch::new("emby-invited");
-    let house = house(Account::named(MEMBER, "bo", OLD));
+    let house = house(Account::named(MEMBER, "bo", &OLD));
     let client = asking(&house).inviting_beneath(dir.path());
 
-    let made = client.invite("bea", Some(NEW)).await.ok();
+    let made = client.invite("bea", Some(NEW.as_str())).await.ok();
 
     assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
-    assert!(held(&house, BEA).is_some_and(|bea| bea.opens(NEW) && !bea.opens("") && bea.hidden));
+    assert!(held(&house, BEA)
+        .is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.hidden));
 
-    let told = client.invite("BO", Some(NEW)).await.err();
+    let told = client.invite("BO", Some(NEW.as_str())).await.err();
     assert!(told.is_some_and(|why| why.to_string().contains("already")));
 }
 
 #[tokio::test]
 async fn an_account_is_given_no_empty_password_and_none_is_made_that_cannot_be_noted() {
-    let house = house(Account::named(MEMBER, "bo", OLD));
+    let house = house(Account::named(MEMBER, "bo", &OLD));
     let client = asking(&house);
     assert!(client.invite("bea", Some("")).await.is_err());
-    assert!(client.invite("bea", Some(NEW)).await.is_err());
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
     assert_eq!(seen(&house, |house| house.changes), 0);
 }
 
@@ -475,11 +487,11 @@ async fn an_account_is_given_no_empty_password_and_none_is_made_that_cannot_be_n
 async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_runs() {
     for used in [false, true] {
         let dir = Scratch::new("emby-put-right");
-        let house = house(Account::named(MEMBER, "bo", OLD));
+        let house = house(Account::named(MEMBER, "bo", &OLD));
         let client = Arc::new(asking(&house).inviting_beneath(dir.path()));
         seen(&house, |house| house.cut_after = Some(1));
-        assert!(client.invite("bea", Some(NEW)).await.is_err());
-        assert!(held(&house, BEA).is_some_and(|bea| bea.opens("")));
+        assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+        assert!(held(&house, BEA).is_some_and(|bea| bea.opens(&no_password())));
         seen(&house, |house| {
             house.cut_after = None;
             for account in house.accounts.iter_mut().filter(|one| one.id == BEA) {
@@ -502,7 +514,7 @@ async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_r
             assert!(heard.said().is_empty());
         }
     }
-    let nowhere = Arc::new(asking(&house(Account::named(MEMBER, "bo", OLD))));
+    let nowhere = Arc::new(asking(&house(Account::named(MEMBER, "bo", &OLD))));
     nowhere
         .putting_right(Arc::new(lemonfiber_fixtures::heard::Heard::default()))
         .await;
@@ -511,21 +523,21 @@ async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_r
 #[tokio::test]
 async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_same_invitation() {
     let dir = Scratch::new("emby-unanswered");
-    let house = house(Account::named(MEMBER, "bo", OLD));
+    let house = house(Account::named(MEMBER, "bo", &OLD));
     let client = asking(&house).inviting_beneath(dir.path());
     seen(&house, |house| house.loses_the_making = true);
 
-    let told = client.invite("bea", Some(NEW)).await.err();
+    let told = client.invite("bea", Some(NEW.as_str())).await.err();
 
     assert!(told.is_some_and(|why| why.to_string().contains("invited again")));
     let left = held(&house, BEA);
     assert!(left.is_some_and(|bea| bea.off));
 
     seen(&house, |house| house.loses_the_making = false);
-    let taken = client.invite("bea", Some(NEW)).await.ok();
+    let taken = client.invite("bea", Some(NEW.as_str())).await.ok();
 
     assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
     let left = held(&house, BEA);
-    assert!(left.is_some_and(|bea| bea.opens(NEW) && !bea.opens("") && bea.hidden));
+    assert!(left.is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.hidden));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
 }
