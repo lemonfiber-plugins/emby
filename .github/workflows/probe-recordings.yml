@@ -1,0 +1,83 @@
+name: probe-recordings
+on:
+  push:
+    branches: ['probe/recordings-*']
+permissions:
+  contents: read
+jobs:
+  core:
+    name: the recorder
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+      - name: What the core builds in
+        run: |
+          set -euo pipefail
+          held() { rm -rf "core/assets/$1"; git init -q "core/assets/$1"; git -C "core/assets/$1" fetch -q --depth 1 "https://github.com/lemonfiber/$2.git" "$3"; git -C "core/assets/$1" checkout -q FETCH_HEAD; }
+          held plugins lemonfiber-plugins 18eb200c027b3f1421d632730b1259d945f89fcb
+          mkdir -p core/assets/web
+          sed -i 's/if !unpassed.is_empty() {/if unpassed.iter().any(|one| !one.contains("claim-answers")) {/' core/crates/lemonfiber-bundled/build.rs
+      - run: cd core && cargo build --release --locked -p lemonfiber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recorder
+          path: core/target/release/lemonfiber
+          retention-days: 3
+  recorded:
+    name: ${{ matrix.part }}
+    needs: core
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [jellyfin, emby]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: recorder
+          path: recorder
+      - name: The adapter as an image
+        run: |
+          set -euo pipefail
+          mkdir -p core/assets/plugins core/assets/web
+          sed -i -E 's#(lemonfiber-[a-z-]+) = \{ git = "https://github.com/lemonfiber/lemonfiber", rev = "[0-9a-f]+"#\1 = { path = "../core/crates/\1"#; s#adapter-kit-jellyfin = \{ git = "[^"]+", rev = "[0-9a-f]+"#adapter-kit-jellyfin = { path = "../kit"#' kit/Cargo.toml "$PART/Cargo.toml"
+          (cd "$PART" && cargo update --workspace)
+          { sed -n '1,/^WORKDIR/p' "$PART/Dockerfile" | sed 's#^WORKDIR.*#WORKDIR /src#'
+            echo "COPY core /src/core"; echo "COPY kit /src/kit"; echo "COPY $PART /src/$PART"; echo "WORKDIR /src/$PART"
+            sed -n '/^RUN cargo build/,$p' "$PART/Dockerfile"; } > Dockerfile.probe
+          cat Dockerfile.probe
+          docker build -q -t adapter:probe -f Dockerfile.probe .
+          git checkout -q -- "$PART" kit
+      - name: Taken
+        run: |
+          chmod +x recorder/lemonfiber
+          cd "$PART"
+          docker pull -q "$(python3 -c "import tomllib; one = tomllib.load(open('plugin.toml', 'rb'))['service'][0]; print(one['image'] + '@' + one['digest'])")"
+          took=0
+          ../recorder/lemonfiber plugin record . --adapter adapter:probe || took=$?
+          git add -A .
+          git --no-pager diff --cached --stat -- .
+          git diff --cached --binary -- . > ../recordings.patch
+          git --no-pager diff --cached -U0 -- . | grep '^[+-]' | cut -c1-900
+          exit "$took"
+      - name: Held to them
+        if: "!cancelled()"
+        run: cd "$PART" && ../recorder/lemonfiber plugin record . --check --adapter adapter:probe
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recordings-${{ matrix.part }}
+          path: recordings.patch
+          retention-days: 5

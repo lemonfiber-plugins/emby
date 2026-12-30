@@ -1,0 +1,126 @@
+# Dependency updates (spec ADR-0016).
+#
+# One file per repo. Dependabot cannot extend a shared preset the way Renovate
+# could, so this is copied rather than inherited and kept alike by review.
+#
+# The pull requests it opens cite nothing — Dependabot composes its own commit
+# message and offers no way to add a `Spec:` trailer. `spec_check.py` supplies
+# the citation for a pull request GitHub says `dependabot[bot]` opened.
+#
+# Not configured here, deliberately:
+#   - the `assets/plugins` submodule. That revision is embedded in the binary at
+#     build time and moved on purpose, not on release.
+#   - `python-version:` written inline in a workflow. Dependabot has no regex
+#     manager and nothing else watches it — see the spec's 40-quality/tooling.md,
+#     "What Dependabot does not watch".
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    labels: ["dependencies"]
+    commit-message:
+      prefix: chore
+      include: scope
+    cooldown:
+      default-days: 3
+    # lemonfiber/spec's workflows are moved by the release train's one rolling
+    # bump pull request (OPS-R85), never by this updater.
+    ignore:
+      - dependency-name: "lemonfiber/spec*"
+    groups:
+      # `init`, `autobuild` and `analyze` here, and `upload-sarif` in the
+      # scorecard workflow, are one action published from one repository, and
+      # CodeQL refuses a run whose `init` and `analyze` are different revisions
+      # of it. Offered separately, each is a pull request that cannot pass until
+      # its siblings land: #389, #390 and #391 each moved one of the four from
+      # 3.37.3 to 4.37.8 and none of them could go first.
+      #
+      # Majors are grouped here and nowhere else in this file. The judgement is
+      # still a judgement; it is one about the action rather than four that have
+      # to be made together and in step.
+      codeql:
+        patterns: ["github/codeql-action*"]
+        update-types: ["major", "minor", "patch"]
+      actions:
+        patterns: ["*"]
+        # Majors are left out, so each arrives on its own carrying `major`.
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    labels: ["dependencies"]
+    commit-message:
+      prefix: chore
+      include: scope
+    cooldown:
+      default-days: 3
+    # base64 stays on the line reqwest carries, because `deny.toml` refuses a second
+    # copy of a crate beyond the one it names for bollard, and a bump of ours alone
+    # would be one. windows-sys stays on the line clap, mio and etcetera carry,
+    # for the same reason.
+    ignore:
+      - dependency-name: base64
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: windows-sys
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The fuzz harness is a workspace of its own, with a lockfile the entry above
+  # does not read.
+  - package-ecosystem: cargo
+    directory: "/fuzz"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    labels: ["dependencies"]
+    commit-message:
+      prefix: chore
+      include: scope
+    cooldown:
+      default-days: 3
+    # The harness builds the workspace's crates, so base64 and windows-sys stay on
+    # their lines for the reason given above: a bump here alone is a second copy
+    # `deny.toml` refuses.
+    ignore:
+      - dependency-name: base64
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: windows-sys
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      fuzz:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The NAS image's two bases, each pinned by digest. A digest only moves when
+  # something moves it, so this is what keeps the Docker command line, its Compose
+  # plugin and the distroless base from going stale in every image released after.
+  - package-ecosystem: docker
+    directory: "/packaging/image"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    labels: ["dependencies"]
+    commit-message:
+      prefix: chore
+      include: scope
+    cooldown:
+      default-days: 3
+    groups:
+      image:
+        patterns: ["*"]
