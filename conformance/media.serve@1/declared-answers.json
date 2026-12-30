@@ -24,7 +24,7 @@
           "space": "item"
         },
         {
-          "exempt": ["(?i)^(?:/emby|/mediabrowser)?/Videos/(?:ActiveEncodings|MergeVersions)(?:/|$)"],
+          "exempt": ["(?i)^(?:/emby|/mediabrowser)?/Videos/(?:ActiveEncodings(?:/Delete)?|MergeVersions)/?$"],
           "item": "^[0-9]{1,19}$",
           "naming": [
             {"held": "refused", "parameter": "ItemId"},
@@ -80,7 +80,7 @@
         "path": "/lemonfiber/media.serve/v1/may?space={space}&item={item}",
         "to": "adapter"
       },
-      "refused": ["(?i)^(?:/emby|/mediabrowser)?/(?:Artists|Genres|GameGenres|MusicGenres|Persons|Studios)/[^/]+/Images(?:/|$)", "(?i)^(?:/emby|/mediabrowser)?/Sync/JobItems/[^/]+/(?:File|AdditionalFiles)(?:/|$)", "(?i)^(?:/emby|/mediabrowser)?/Startup(?:/|$)"],
+      "refused": ["(?i)^(?:/emby|/mediabrowser)?/(?:Artists|Genres|GameGenres|MusicGenres|Persons|Studios)/[^/]+/Images(?:/|$)", "(?i)^(?:/emby|/mediabrowser)?/Sync/JobItems/[^/]+/(?:File|AdditionalFiles)(?:/|$)", "(?i)^(?:/emby|/mediabrowser)?/Startup(?:/|$)", "(?i)^(?:/emby|/mediabrowser)?/(?:Items/File|Reports/Items)(?:/|$)"],
       "token": {
         "headers": ["X-MediaBrowser-Token"],
         "parameters": ["api_key", "X-Emby-Token"],

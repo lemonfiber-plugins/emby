@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use super::{a_word, asked, header, reader, sent, ADMIN, MEMBER, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, Household, Invited, Signed, Unrated};
+use lemonfiber_ports::service::{
+    Failure, Household, Invited, PasswordChanged, PasswordsChanged, Signed, Unrated,
+};
 
 const HOUSEHOLD: &str = r#"[
     {"Id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","Name":"admin","HasPassword":true,
@@ -105,7 +109,7 @@ async fn an_invitation_makes_an_account_with_no_password_and_hides_it() {
         Answer::reply(200, made),
         Answer::reply(204, ""),
     ]);
-    let invited = reader(&fake).invite("ana").await;
+    let invited = reader(&fake).invite("ana", None).await;
     assert!(invited.is_ok_and(|member| member.name == "ana" && !member.claimed));
     assert_eq!(
         sent(&fake, Method::Post, "/Users/New"),
@@ -124,7 +128,7 @@ async fn an_invitation_emby_answers_unreadably_is_refused() {
         Answer::reply(200, "[]"),
     ]);
     assert!(matches!(
-        reader(&fake).invite("ana").await,
+        reader(&fake).invite("ana", None).await,
         Err(Failure::Refused { .. })
     ));
 }
@@ -171,88 +175,243 @@ const MADE: &str = r#"[
     {"Id":"not-an-id","DateCreated":"2026-08-02T00:00:00.0000000Z"}
 ]"#;
 
+/// A page of Emby's log: each entry its number, type, date and the number of its account.
+fn log_page(entries: &[(u64, &str, &str, Option<&str>)]) -> String {
+    let items: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(id, kind, date, user)| {
+            serde_json::json!({ "Id": id, "Type": kind, "Date": date, "UserId": user })
+        })
+        .collect();
+    serde_json::json!({ "Items": items }).to_string()
+}
+
+/// An Emby whose log is these pages, and nothing after the last.
+fn logging(pages: Vec<String>) -> std::sync::Arc<Fake> {
+    let read = std::sync::atomic::AtomicUsize::new(0);
+    Fake::handing(move |request| {
+        let path = request.url.trim_start_matches(super::BASE);
+        let (status, body) = if path.starts_with("/System/ActivityLog/Entries") {
+            let nth = read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let end = || log_page(&[]);
+            (200, pages.get(nth).cloned().unwrap_or_else(end))
+        } else {
+            let account = |id: &str| (200, serde_json::json!({ "Id": id }).to_string());
+            match path {
+                "/Users/AuthenticateByName" => (200, SIGNED_IN.to_owned()),
+                "/Users/1" => account(ADMIN),
+                "/Users/2" => account(MEMBER),
+                "/Users/4" => account(OTHER),
+                "/Users/9" => account("not-an-id"),
+                "/Users" => (200, MADE.to_owned()),
+                _ => (404, String::new()),
+            }
+        };
+        Box::pin(async move {
+            Ok(lemonfiber_ports::http::Response {
+                status,
+                headers: Vec::new(),
+                body,
+            })
+        })
+    })
+}
+
+const OTHER: &str = "7f53cda18c2baa0c0354bb5f9a3ecbe5";
+
+fn moment(text: &str) -> Option<lemonfiber_ports::Instant> {
+    lemonfiber_ports::Instant::from_service_text(text)
+}
+
+const FIRST_OF_AUGUST: lemonfiber_ports::Instant =
+    lemonfiber_ports::Instant::from_seconds(1_785_542_400);
+
 #[tokio::test]
 async fn each_account_made_since_is_dated_by_the_latest_of_its_making_and_what_emby_recorded() {
-    let recorded = r#"{"Items":[
-        {"Type":"user.passwordchanged","Date":"2026-08-30T09:00:00.0000000Z","UserId":"2"},
-        {"Type":"user.created","Date":"2026-08-29T09:00:00.0000000Z","UserId":"2"},
-        {"Type":"user.authenticated","Date":"2026-08-30T10:00:00.0000000Z","UserId":"2"},
-        {"Type":"user.passwordchanged","Date":"2026-07-31T00:00:00.0000000Z","UserId":"1"},
-        {"Type":"user.created","Date":"2026-08-31T09:00:00.0000000Z","UserId":"3"},
-        {"Type":"user.created","Date":"2026-08-31T10:00:00.0000000Z","UserId":"9"},
-        {"Type":"user.passwordchanged","Date":"2026-08-31T11:00:00.0000000Z","UserId":"4"},
-        {"Type":"user.created","Date":"2026-08-31T11:00:00.0000000Z"},
-        {"Type":"user.created","Date":"2026-08-31T12:00:00.0000000Z","UserId":"../2"}
-    ]}"#;
-    let fake = Fake::by_path(vec![
-        ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
-        ("/System/ActivityLog/Entries", Answer::reply(200, recorded)),
-        (
-            "/Users/1",
-            Answer::reply(200, r#"{"Id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3"}"#),
-        ),
-        (
-            "/Users/2",
-            Answer::reply(200, r#"{"Id":"4f53cda18c2baa0c0354bb5f9a3ecbe5"}"#),
-        ),
-        ("/Users/3", Answer::reply(404, "")),
-        (
-            "/Users/4",
-            Answer::reply(200, r#"{"Id":"7f53cda18c2baa0c0354bb5f9a3ecbe5"}"#),
-        ),
-        ("/Users/9", Answer::reply(200, r#"{"Id":"not-an-id"}"#)),
-        ("/Users", Answer::reply(200, MADE)),
-    ]);
-    let invited = reader(&fake)
-        .when_invited(lemonfiber_ports::Instant::from_seconds(1_785_542_400))
-        .await;
+    let pages = || {
+        vec![
+            log_page(&[
+                (
+                    99,
+                    "user.created",
+                    "2026-08-31T12:00:00.0000000Z",
+                    Some("../2"),
+                ),
+                (98, "user.created", "2026-08-31T11:00:00.0000000Z", None),
+                (
+                    97,
+                    "user.passwordchanged",
+                    "2026-08-31T11:00:00.0000000Z",
+                    Some("4"),
+                ),
+                (
+                    96,
+                    "user.created",
+                    "2026-08-31T10:00:00.0000000Z",
+                    Some("9"),
+                ),
+                (
+                    95,
+                    "user.created",
+                    "2026-08-31T09:00:00.0000000Z",
+                    Some("3"),
+                ),
+            ]),
+            log_page(&[
+                (
+                    94,
+                    "user.authenticated",
+                    "2026-08-30T10:00:00.0000000Z",
+                    Some("2"),
+                ),
+                (
+                    93,
+                    "user.passwordchanged",
+                    "2026-08-30T09:00:00.0000000Z",
+                    Some("2"),
+                ),
+                (
+                    92,
+                    "user.created",
+                    "2026-08-29T09:00:00.0000000Z",
+                    Some("2"),
+                ),
+                (
+                    91,
+                    "user.passwordchanged",
+                    "2026-07-31T00:00:00.0000000Z",
+                    Some("1"),
+                ),
+            ]),
+        ]
+    };
+    let fake = logging(pages());
+    let invited = reader(&fake).when_invited(FIRST_OF_AUGUST).await;
     let at = |member: &str, at: &str| Invited {
         member: member.to_owned(),
-        at: lemonfiber_ports::Instant::from_service_text(at),
+        at: moment(at),
     };
     assert_eq!(
         invited.ok(),
         Some(vec![
             at(ADMIN, "2026-08-01T00:00:00.0000000Z"),
             at(MEMBER, "2026-08-30T09:00:00.0000000Z"),
-            at(
-                "7f53cda18c2baa0c0354bb5f9a3ecbe5",
-                "2026-08-31T11:00:00.0000000Z"
-            ),
+            at(OTHER, "2026-08-31T11:00:00.0000000Z"),
         ])
     );
-    let entries = asked(&fake, Method::Get, "Limit=200").map(|asked| asked.url);
+    let is_asked_once = |id: &str| {
+        let asked = fake.requests();
+        asked.iter().filter(|asked| asked.url.ends_with(id)).count() == 1
+    };
+    assert!(is_asked_once("/Users/2") && is_asked_once("StartIndex=5&Limit=100"));
+
+    let changed = reader(&logging(pages()))
+        .passwords_changed(FIRST_OF_AUGUST)
+        .await;
+    let change = |member: &str, at: &str| PasswordChanged {
+        member: member.to_owned(),
+        at: moment(at),
+    };
     assert_eq!(
-        entries,
-        Some("http://127.0.0.1:8096/System/ActivityLog/Entries?MinDate=2026-08-01T00%3A00%3A00Z&Limit=200".to_owned())
+        changed.ok(),
+        Some(PasswordsChanged {
+            reaches_back: true,
+            changed: vec![
+                change(OTHER, "2026-08-31T11:00:00.0000000Z"),
+                change(MEMBER, "2026-08-30T09:00:00.0000000Z"),
+            ],
+        })
     );
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|asked| asked.url.ends_with("/Users/2"))
-            .count(),
-        1
-    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_emby_did_a_moment_ago_is_in_its_log_before_the_log_is_read() {
+    let fake = logging(vec![log_page(&[(
+        7,
+        "user.passwordchanged",
+        "2026-08-28T09:00:00Z",
+        Some("4"),
+    )])]);
+    let emby = reader(&fake);
+    let looking = async {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        fake.requests().len()
+    };
+    let (changed, asked) = tokio::join!(emby.passwords_changed(FIRST_OF_AUGUST), looking);
+    assert_eq!(asked, 0);
+    assert!(changed.is_ok_and(|changed| changed.changed.len() == 1));
+}
+
+#[tokio::test]
+async fn a_change_behind_two_hundred_newer_entries_is_read_all_the_same() {
+    let newer: Vec<(u64, &str, &str, Option<&str>)> = (0..200)
+        .map(|nth| {
+            (
+                1_000 - nth,
+                "user.authenticated",
+                "2026-08-30T10:00:00Z",
+                Some("1"),
+            )
+        })
+        .collect();
+    let pages = || {
+        let mut pages: Vec<String> = newer.chunks(100).map(log_page).collect();
+        pages.push(log_page(&[(
+            7,
+            "user.passwordchanged",
+            "2026-08-28T09:00:00Z",
+            Some("4"),
+        )]));
+        pages
+    };
+    let invited = reader(&logging(pages()))
+        .when_invited(FIRST_OF_AUGUST)
+        .await;
+    assert!(invited.is_ok_and(|invited| invited.iter().any(|entry| entry.member == OTHER)));
+
+    let changed = reader(&logging(pages()))
+        .passwords_changed(FIRST_OF_AUGUST)
+        .await;
+    assert!(changed.is_ok_and(|read| {
+        !read.reaches_back && read.changed.iter().any(|one| one.member == OTHER)
+    }));
+}
+
+#[tokio::test]
+async fn when_somebody_was_last_there_is_the_later_of_their_last_sign_in_and_their_last_use() {
+    let (early, late) = ("2026-08-01T00:00:00Z", "2026-08-02T00:00:00Z");
+    for (used, signed_in) in [(early, late), (late, early)] {
+        let held = serde_json::json!([{
+            "Id": MEMBER, "Name": "ana", "LastActivityDate": used, "LastLoginDate": signed_in,
+        }]);
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, held.to_string()),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter()
+                .map(|member| (member.last_seen, member.last_signed_in))
+                .collect::<Vec<_>>(),
+            [(moment(late), moment(signed_in))]
+        );
+    }
 }
 
 #[tokio::test]
 async fn an_account_emby_recorded_and_cannot_name_fails_the_read() {
-    let fake = Fake::by_path(vec![
-        ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
-        (
-            "/System/ActivityLog/Entries",
-            Answer::reply(
-                200,
-                r#"{"Items":[{"Type":"user.created","Date":"d","UserId":"2"}]}"#,
-            ),
-        ),
-        ("/Users/2", Answer::reply(500, "")),
-        ("/Users", Answer::reply(200, "[]")),
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, "[]"),
+        Answer::reply(200, log_page(&[(1, "user.created", "d", Some("2"))])),
+        Answer::reply(200, log_page(&[])),
+        Answer::reply(500, ""),
     ]);
     assert!(reader(&fake)
         .when_invited(lemonfiber_ports::Instant::from_seconds(0))
         .await
         .is_err());
+    assert!(asked(&fake, Method::Get, "/Users/2").is_some());
 }
 
 #[tokio::test]
@@ -276,8 +435,15 @@ async fn whoever_signs_in_from_the_device_named_and_answers_the_account_and_its_
 
 #[tokio::test]
 async fn a_refused_sign_in_is_nobody_and_an_unreadable_one_is_refused() {
-    for status in [401, 403] {
-        let fake = Fake::in_turn(vec![Answer::reply(status, "")]);
+    for answers in [
+        vec![Answer::reply(401, "")],
+        vec![
+            Answer::reply(403, ""),
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, HOUSEHOLD),
+        ],
+    ] {
+        let fake = Fake::in_turn(answers);
         assert_eq!(
             reader(&fake)
                 .whoever("bo", &a_word(), "phone-0001")
@@ -659,4 +825,37 @@ async fn an_account_another_provider_signs_in_counts_as_having_a_password() {
             "{policy}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_account_locked_after_wrong_passwords_is_no_answer_and_one_switched_off_is_nobody() {
+    let answered = |policy: serde_json::Value| {
+        let held = serde_json::json!([{ "Id": MEMBER, "Name": "Bo", "Policy": policy }]);
+        Fake::in_turn(vec![
+            Answer::reply(403, ""),
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, held.to_string()),
+        ])
+    };
+    let locked = answered(serde_json::json!({ "LockedOutDate": 1_800_000_000_000_i64 }));
+    assert!(matches!(
+        reader(&locked).whoever("bo", &a_word(), "phone-0001").await,
+        Err(Failure::Unavailable { .. })
+    ));
+    for policy in [
+        serde_json::json!({ "LockedOutDate": 1_800_000_000_000_i64, "IsDisabled": true }),
+        serde_json::json!({ "LockedOutDate": 0 }),
+        serde_json::json!({ "LockedOutDate": null }),
+    ] {
+        let fake = answered(policy);
+        assert!(matches!(
+            reader(&fake).whoever("bo", &a_word(), "phone-0001").await,
+            Ok(None)
+        ));
+    }
+    let own = Fake::in_turn(vec![Answer::reply(403, ""), Answer::reply(401, "")]);
+    assert!(matches!(
+        reader(&own).whoever("admin", &a_word(), "phone-0001").await,
+        Err(Failure::Unavailable { .. })
+    ));
 }
