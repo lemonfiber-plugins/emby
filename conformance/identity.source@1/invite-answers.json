@@ -17,7 +17,8 @@
       "claimed": false,
       "id": "<redacted>",
       "last_seen": null,
-      "name": "conformance-member"
+      "name": "conformance-member",
+      "tells_password": true
     }
   }
 }

@@ -79,7 +79,7 @@ async fn every_byte_route_is_matched_under_both_prefixes_and_asks_the_adapter_in
         [
             Vec::new(),
             vec![format!(
-                "{PREFIXED}/Videos/(?:ActiveEncodings|MergeVersions)(?:/|$)"
+                "{PREFIXED}/Videos/(?:ActiveEncodings(?:/Delete)?|MergeVersions)/?$"
             )],
             Vec::new(),
         ]
@@ -124,6 +124,7 @@ async fn a_live_stream_a_picture_found_by_a_name_and_a_sync_download_are_never_a
             format!("{PREFIXED}/(?:Artists|Genres|GameGenres|MusicGenres|Persons|Studios)/[^/]+/Images(?:/|$)"),
             format!("{PREFIXED}/Sync/JobItems/[^/]+/(?:File|AdditionalFiles)(?:/|$)"),
             format!("{PREFIXED}/Startup(?:/|$)"),
+            format!("{PREFIXED}/(?:Items/File|Reports/Items)(?:/|$)"),
         ])
     );
 }

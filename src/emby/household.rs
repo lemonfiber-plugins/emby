@@ -1,18 +1,25 @@
+mod opening;
 pub(super) mod policy;
+mod resetting;
 mod shelf;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
 use super::{configured, rating, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
 use adapter_kit_jellyfin::client::Dialect;
+use adapter_kit_jellyfin::clock;
+use adapter_kit_jellyfin::inviting::Making;
+use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
-use lemonfiber_adapter_kit::endpoint::form_encoded;
+use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, Household, Invited, Item, Member, NamedLibrary,
-    Playback, Session, SignInCode, Signed, Unrated,
+    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
+    Signed, Unrated,
 };
 use lemonfiber_ports::Instant;
 
@@ -31,11 +38,18 @@ const ACCOUNT_MADE: &str = "user.created";
 
 const PASSWORD_MOVED: &str = "user.passwordchanged";
 
-const AT_ONCE: u32 = 200;
+/// How long Emby is given to write what it did in its log, which it does after it answered.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(1);
 
 const REFUSED: [u16; 2] = [401, 403];
 
+/// What Emby answers for an account that is locked or switched off, whatever the password.
+const SHUT: u16 = 403;
+
 const GONE: u16 = 404;
+
+/// Why no account is given a password that is none.
+const NO_PASSWORD: &str = "no password was given for the account";
 
 const UNSTOOD: &str = "whether the account still stands could not be read";
 
@@ -88,9 +102,16 @@ struct PolicyResource {
     disabled: bool,
     #[serde(rename = "AuthenticationProviderId", default)]
     provider: Option<String>,
+    #[serde(rename = "LockedOutDate", default)]
+    locked_out: Option<i64>,
 }
 
 impl PolicyResource {
+    /// Whether Emby holds a moment the account was locked at, after wrong passwords.
+    fn locked(&self) -> bool {
+        self.locked_out.is_some_and(|at| at != 0)
+    }
+
     /// Whether another provider than the server's own signs the account in.
     fn signed_in_elsewhere(&self) -> bool {
         self.provider
@@ -117,6 +138,7 @@ impl UserResource {
             id: self.id,
             name: self.name,
             claimed,
+            tells_password: true,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -129,7 +151,8 @@ impl UserResource {
                 administrator: policy.administrator,
                 disabled: policy.disabled,
             },
-            last_seen: self.last_activity.or(self.last_login),
+            last_seen: self.last_activity.max(self.last_login),
+            last_signed_in: self.last_login,
         }
     }
 
@@ -179,22 +202,6 @@ struct FoldersResource {
 }
 
 #[derive(serde::Deserialize)]
-struct EntryResource {
-    #[serde(rename = "Type", default)]
-    kind: String,
-    #[serde(rename = "Date", default, deserialize_with = "crate::emby::moment")]
-    date: Option<Instant>,
-    #[serde(rename = "UserId", default)]
-    user: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct ActivityResource {
-    #[serde(rename = "Items", default)]
-    items: Vec<EntryResource>,
-}
-
-#[derive(serde::Deserialize)]
 struct SignedIn {
     #[serde(rename = "User", default)]
     user: SignedInUser,
@@ -239,16 +246,29 @@ impl Household for Emby {
         Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
-    async fn invite(&self, name: &str) -> Result<Member, Failure> {
-        let body = serde_json::json!({ "Name": name }).to_string();
-        let response = self
-            .as_admin(Method::Post, "/Users/New", Some(body))
-            .await?;
-        let made: UserResource = self
-            .endpoint()
-            .decode(&response, "the account could not be read back")?;
-        policy::rewritten(self, &made.id, &policy::Edit::Hide).await?;
-        Ok(made.member())
+    async fn invite(&self, name: &str, password: Option<&str>) -> Result<Member, Failure> {
+        let Some(password) = password else {
+            let made = made(self, name).await?;
+            policy::rewritten(self, &made.id, &policy::Edit::Hide).await?;
+            return Ok(made);
+        };
+        if password.is_empty() {
+            return Err(self.endpoint().refused(NO_PASSWORD));
+        }
+        let Some(inviting) = &self.inviting else {
+            return Err(self
+                .endpoint()
+                .refused("this adapter has nowhere to note an account being made"));
+        };
+        inviting.invited(self, name, password).await
+    }
+
+    async fn reset(&self, id: &str, password: &str, owed: bool) -> Result<(), Failure> {
+        resetting::reset(self, id, password, owed).await
+    }
+
+    async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
+        resetting::unhold(self, id, aside).await
     }
 
     async fn claim(&self, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
@@ -278,6 +298,22 @@ impl Household for Emby {
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
         when_invited(self, since).await
+    }
+
+    async fn passwords_changed(&self, since: Instant) -> Result<PasswordsChanged, Failure> {
+        tokio::time::sleep(WRITTEN_WITHIN).await;
+        let Since {
+            reaches_back,
+            entries,
+        } = log::since(&self.server, since).await?;
+        let changed = about(self, entries, &[PASSWORD_MOVED]).await?;
+        Ok(PasswordsChanged {
+            reaches_back,
+            changed: changed
+                .into_iter()
+                .map(|(member, at)| PasswordChanged { member, at })
+                .collect(),
+        })
     }
 
     async fn ratings(&self) -> Result<Vec<Certificate>, Failure> {
@@ -314,7 +350,12 @@ impl Household for Emby {
         policy::rewritten(self, id, &policy::Edit::Claimable(allowed)).await
     }
 
+    async fn opens_without_password(&self, id: &str) -> Result<Opening, Failure> {
+        opening::told(self, id).await
+    }
+
     async fn suspend(&self, id: &str) -> Result<(), Failure> {
+        self.untried(id)?;
         policy::rewritten(self, id, &policy::Edit::Suspend).await
     }
 
@@ -357,6 +398,59 @@ impl Household for Emby {
     }
 }
 
+#[async_trait]
+impl Making for Emby {
+    fn service(&self) -> &'static str {
+        super::SERVICE
+    }
+
+    async fn accounts(&self) -> Result<Vec<Member>, Failure> {
+        self.household().await
+    }
+
+    async fn clock(&self) -> Result<Option<Instant>, Failure> {
+        clock::now(&self.server).await
+    }
+
+    async fn made_at(&self, id: &str, _since: Instant) -> Result<Option<Instant>, Failure> {
+        Ok(resetting::held(self, id).await?.created)
+    }
+
+    async fn taken_up(&self, id: &str, password: &str) -> Result<(), Failure> {
+        resetting::given(self, id, password).await?;
+        policy::rewritten(self, id, &policy::Edit::Hide).await
+    }
+
+    async fn made(&self, name: &str, _password: &str) -> Result<Member, Failure> {
+        made(self, name).await
+    }
+
+    async fn finished(&self, id: &str, password: &str) -> Result<(), Failure> {
+        resetting::worded(self, id, password).await?;
+        policy::rewritten(self, id, &policy::Edit::Hide).await
+    }
+
+    async fn taken_away(&self, id: &str) -> Result<(), Failure> {
+        self.withdraw(id).await
+    }
+
+    async fn switched_off(&self, id: &str) -> Result<(), Failure> {
+        self.suspend(id).await
+    }
+}
+
+/// The account Emby makes under `name`, which takes no password with it.
+async fn made(emby: &Emby, name: &str) -> Result<Member, Failure> {
+    let body = serde_json::json!({ "Name": name }).to_string();
+    let response = emby
+        .as_admin(Method::Post, "/Users/New", Some(body))
+        .await?;
+    let made: UserResource = emby
+        .endpoint()
+        .decode(&response, "the account could not be read back")?;
+    Ok(made.member())
+}
+
 async fn standing(emby: &Emby, signed: &Signed) -> Result<bool, Failure> {
     if !a_key(&signed.token) || !an_account(&signed.id) {
         return Ok(false);
@@ -397,6 +491,11 @@ async fn whoever(
         .headers
         .push((SIGNING_IN_HEADER.to_owned(), Speaking::signing_in(device)));
     let response = emby.endpoint().send(&request).await?;
+    if response.status == SHUT && locked(emby, name).await? {
+        return Err(Failure::Unavailable {
+            service: super::SERVICE.to_owned(),
+        });
+    }
     if REFUSED.contains(&response.status) {
         return Ok(None);
     }
@@ -408,6 +507,24 @@ async fn whoever(
         token: signed.token,
     })
     .filter(|signed| an_account(&signed.id) && a_key(&signed.token)))
+}
+
+/// Whether Emby keeps the account `name` locked after wrong passwords, which it answers as
+/// it does an account that is switched off. An administrator Emby lets nobody sign in as is
+/// not told apart from one it locked.
+async fn locked(emby: &Emby, name: &str) -> Result<bool, Failure> {
+    let response = match emby.as_admin(Method::Get, "/Users", None).await {
+        Err(Failure::Unauthorised { .. }) => return Ok(true),
+        answered => answered?,
+    };
+    let held: Vec<UserResource> = emby
+        .endpoint()
+        .decode(&response, "the household's accounts could not be read")?;
+    Ok(held
+        .into_iter()
+        .filter(|user| user.name.to_lowercase() == name.to_lowercase())
+        .filter_map(|user| user.policy)
+        .any(|policy| policy.locked() && !policy.disabled))
 }
 
 async fn claim(emby: &Emby, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
@@ -445,22 +562,35 @@ async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failu
         .filter(|(id, created)| an_account(id) && *created >= since)
         .map(|(id, created)| (id, Some(created)))
         .collect();
-    let since = since
-        .calendar()
-        .map(|text| format!("{text}Z"))
-        .unwrap_or_default();
-    let asked = form_encoded(&[("MinDate", &since), ("Limit", &AT_ONCE.to_string())]);
-    let path = format!("/System/ActivityLog/Entries?{asked}");
-    let response = emby.as_admin(Method::Get, &path, None).await?;
-    let recorded: ActivityResource = emby.endpoint().decode(
-        &response,
-        "what the media server recorded could not be read",
-    )?;
+    let recorded = log::since(&emby.server, since).await?;
+    for (member, at) in about(emby, recorded.entries, &[ACCOUNT_MADE, PASSWORD_MOVED]).await? {
+        match latest.iter_mut().find(|(id, _)| *id == member) {
+            Some((_, latest)) if *latest < at => *latest = at,
+            Some(_) => {}
+            None => latest.push((member, at)),
+        }
+    }
+    Ok(latest
+        .into_iter()
+        .map(|(member, at)| Invited { member, at })
+        .collect())
+}
+
+/// Each account an entry of one of `kinds` names, with when: Emby names an account in its
+/// log by a number of its own, so each is asked for once, and one it no longer holds is
+/// left out.
+async fn about(
+    emby: &Emby,
+    entries: Vec<Activity>,
+    kinds: &[&str],
+) -> Result<Vec<(String, Option<Instant>)>, Failure> {
     let mut accounts: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for entry in recorded.items {
+    let mut named = Vec::new();
+    for entry in entries {
+        let at = entry.at();
         let Some(user) = entry
             .user
-            .filter(|_| entry.kind == ACCOUNT_MADE || entry.kind == PASSWORD_MOVED)
+            .filter(|_| kinds.contains(&entry.kind.as_str()))
             .filter(|user| crate::shape::an_item(user))
         else {
             continue;
@@ -472,19 +602,9 @@ async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failu
             accounts.insert(user, account.clone());
             account
         };
-        let Some(member) = account else {
-            continue;
-        };
-        match latest.iter_mut().find(|(id, _)| *id == member) {
-            Some((_, at)) if *at < entry.date => *at = entry.date,
-            Some(_) => {}
-            None => latest.push((member, entry.date)),
-        }
+        named.extend(account.map(|member| (member, at)));
     }
-    Ok(latest
-        .into_iter()
-        .map(|(member, at)| Invited { member, at })
-        .collect())
+    Ok(named)
 }
 
 async fn held_as(emby: &Emby, internal: &str) -> Result<Option<String>, Failure> {
