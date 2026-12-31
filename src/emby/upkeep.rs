@@ -108,7 +108,7 @@ async fn refreshed(emby: &Emby, id: &str) -> Result<(), Failure> {
     if !crate::shape::an_item(id) {
         return Err(emby
             .endpoint()
-            .refused("that names nothing the media server holds"));
+            .refused_itself("that names nothing the media server holds"));
     }
     let asked = form_encoded(&REFRESHED);
     let response = emby

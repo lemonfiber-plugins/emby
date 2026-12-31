@@ -275,12 +275,12 @@ impl Household for Emby {
             return Ok(made);
         };
         if password.is_empty() {
-            return Err(self.endpoint().refused(NO_PASSWORD));
+            return Err(self.endpoint().refused_itself(NO_PASSWORD));
         }
         let Some(inviting) = &self.inviting else {
             return Err(self
                 .endpoint()
-                .refused("this adapter has nowhere to note an account being made"));
+                .refused_itself("this adapter has nowhere to note an account being made"));
         };
         inviting.invited(self, name, password).await
     }
@@ -311,7 +311,7 @@ impl Household for Emby {
                 return Ok(());
             }
         }
-        Err(self.endpoint().refused(seen::NOT_SEEN))
+        Err(self.endpoint().refused_itself(seen::NOT_SEEN))
     }
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
@@ -539,7 +539,7 @@ pub(super) async fn whoever(
 /// not told apart from one it locked.
 async fn locked(emby: &Emby, name: &str) -> Result<bool, Failure> {
     let response = match emby.as_admin(Method::Get, "/Users", None).await {
-        Err(Failure::Unauthorised { .. }) => return Ok(true),
+        Err(why) if why.is_unauthorised() => return Ok(true),
         answered => answered?,
     };
     let held: Vec<UserResource> = emby

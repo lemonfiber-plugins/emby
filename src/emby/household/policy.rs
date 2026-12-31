@@ -79,7 +79,7 @@ pub(in super::super) async fn rewritten(
         edited(&mut policy, &Edit::Demote);
         if let Some(refusal) = emby.stood(id, &policy, moving(&Edit::Demote)).await? {
             if refusal.status == KEPT {
-                return Err(emby.endpoint().refused(STILL_ADMINISTERS));
+                return Err(emby.endpoint().refused_itself(STILL_ADMINISTERS));
             }
             return emby.endpoint().expect_success(&refusal);
         }
@@ -130,7 +130,9 @@ pub(in super::super) async fn rewritten_as(
         .and_then(serde_json::Value::as_object)
         .cloned()
     else {
-        return Err(emby.endpoint().refused("the account carries no policy"));
+        return Err(emby
+            .endpoint()
+            .refused_itself("the account carries no policy"));
     };
     edited(&mut policy, edit);
     let body = serde_json::Value::Object(policy).to_string();

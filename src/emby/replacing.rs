@@ -50,7 +50,9 @@ struct Listed {
 /// Replace the password in force with `replacement`.
 pub(super) async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
     if replacement.is_empty() {
-        return Err(emby.endpoint().refused("no replacement password was given"));
+        return Err(emby
+            .endpoint()
+            .refused_itself("no replacement password was given"));
     }
     let before = emby.credential()?;
     let mut session = emby.server.signed_in(&before, SETUP_DEVICE).await?;
@@ -81,7 +83,7 @@ async fn held_to(
             Some(old) => *session = old,
         }
     }
-    Err(emby.endpoint().refused(NOT_HELD))
+    Err(emby.endpoint().refused_itself(NOT_HELD))
 }
 
 /// Set the password `after` holds, which has to open, until no other session of the account is
@@ -90,15 +92,16 @@ async fn put_out(emby: &Emby, after: &Credential, session: &mut Opened) -> Resul
     let mut left = true;
     for _ in 0..PASSWORDS {
         changed(emby, session, &after.password).await?;
+        emby.server.given(after);
         *session = opened(emby, after, session)
             .await?
-            .ok_or_else(|| emby.endpoint().refused(NOT_TAKEN))?;
+            .ok_or_else(|| emby.endpoint().refused_itself(NOT_TAKEN))?;
         let before = std::mem::replace(&mut left, listed(emby, session).await?);
         if !before && !left {
             return Ok(());
         }
     }
-    Err(emby.endpoint().refused(STILL_OPEN))
+    Err(emby.endpoint().refused_itself(STILL_OPEN))
 }
 
 async fn changed(emby: &Emby, session: &Opened, password: &str) -> Result<(), Failure> {
@@ -125,8 +128,10 @@ async fn opened(
             Err(why) => why,
         };
         match locked(emby, session).await {
-            Ok(false) if matches!(why, Failure::Unauthorised { .. }) => return Ok(None),
-            Ok(true) if rewritten_as(emby, session, &Edit::Unlock).await.is_ok() => {}
+            Ok(false) if why.is_unauthorised() => return Ok(None),
+            Ok(true) if rewritten_as(emby, session, &Edit::Unlock).await.is_ok() => {
+                emby.server.ask_again(credential);
+            }
             _ => break,
         }
     }

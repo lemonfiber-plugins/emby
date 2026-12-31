@@ -142,7 +142,7 @@ impl Screening for Emby {
                 return Ok(());
             }
         }
-        Err(self.endpoint().refused(seen::NOT_SEEN))
+        Err(self.endpoint().refused_itself(seen::NOT_SEEN))
     }
 
     async fn approve_code(&self, _member: &str, _code: &str) -> Result<bool, Failure> {
@@ -194,7 +194,7 @@ async fn pictured(
     if !fetched.is_success() {
         return Err(emby
             .endpoint()
-            .refused("the media server would not answer the picture"));
+            .refused_itself("the media server would not answer the picture"));
     }
     let served = fetched.header("content-type").map(str::to_owned);
     Ok(fetched

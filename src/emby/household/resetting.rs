@@ -70,7 +70,7 @@ pub(super) async fn reset(
     owed: bool,
 ) -> Result<(), Failure> {
     if password.is_empty() {
-        return Err(emby.endpoint().refused(super::NO_PASSWORD));
+        return Err(emby.endpoint().refused_itself(super::NO_PASSWORD));
     }
     let account = held(emby, id).await?;
     let policy = account.policy.as_ref();
@@ -78,11 +78,11 @@ pub(super) async fn reset(
         return Err(Family::unsupported(ELSEWHERE));
     }
     if account.name.to_lowercase() == emby.credential()?.username.to_lowercase() {
-        return Err(emby.endpoint().refused(OUR_OWN));
+        return Err(emby.endpoint().refused_itself(OUR_OWN));
     }
     let administers = policy.is_some_and(|policy| policy.administrator);
     if administers && !owed {
-        return Err(emby.endpoint().refused(NOT_OWED));
+        return Err(emby.endpoint().refused_itself(NOT_OWED));
     }
     emby.untried(id)?;
     given(emby, id, &account, password).await?;
@@ -116,7 +116,7 @@ async fn put_out(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
             return Ok(());
         }
     }
-    Err(emby.endpoint().refused(STILL_OPEN))
+    Err(emby.endpoint().refused_itself(STILL_OPEN))
 }
 
 /// Whether Emby lists a session of the account `id` at one of two looks.
@@ -148,7 +148,7 @@ async fn proved(emby: &Emby, account: &UserResource, password: &str) -> Result<(
             signed => return opened(emby, account, signed?).await,
         }
     }
-    Err(emby.endpoint().refused(LOCKED_AGAIN))
+    Err(emby.endpoint().refused_itself(LOCKED_AGAIN))
 }
 
 /// End the session `signed` that proved the password of `account`, and switch the account off
@@ -168,7 +168,7 @@ async fn opened(
                 .await
                 .is_ok();
         let said = if off { NOT_PROVEN } else { STILL_ON };
-        return Err(emby.endpoint().refused(said));
+        return Err(emby.endpoint().refused_itself(said));
     };
     let leaving = Family::carried(
         &emby.request(Method::Post, "/Sessions/Logout", None),

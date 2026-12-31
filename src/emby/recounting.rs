@@ -41,7 +41,7 @@ impl Recounting for Emby {
         let recounter = self
             .recounter
             .get()
-            .ok_or_else(|| self.endpoint().refused(UNRECOUNTED))?;
+            .ok_or_else(|| self.endpoint().refused_itself(UNRECOUNTED))?;
         recounter.events(address, pin, key, every).await
     }
 }

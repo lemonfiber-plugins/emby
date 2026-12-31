@@ -91,7 +91,7 @@ pub(super) async fn revoke(emby: &Emby, key: &str) -> Result<(), Failure> {
             return Ok(());
         }
     }
-    Err(emby.endpoint().refused(seen::NOT_SEEN))
+    Err(emby.endpoint().refused_itself(seen::NOT_SEEN))
 }
 
 #[derive(Deserialize)]

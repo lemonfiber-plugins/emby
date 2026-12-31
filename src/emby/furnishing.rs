@@ -180,7 +180,7 @@ impl Emby {
                 return Ok(());
             }
         }
-        Err(self.endpoint().refused(seen::NOT_SEEN))
+        Err(self.endpoint().refused_itself(seen::NOT_SEEN))
     }
 }
 

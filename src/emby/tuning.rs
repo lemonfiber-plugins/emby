@@ -190,7 +190,7 @@ impl Tuning for Emby {
         else {
             return Err(self
                 .endpoint()
-                .refused("the guide's window falls outside the calendar"));
+                .refused_itself("the guide's window falls outside the calendar"));
         };
         let window = Window {
             channels: &channels,
@@ -439,11 +439,11 @@ async fn opened(
     let opened: OpenedResource = emby.endpoint().decode(&response, UNREAD_OPENED)?;
     match opened.error.as_deref() {
         Some(NOT_ALLOWED) => return Ok(None),
-        Some(_) => return Err(emby.endpoint().refused(UNREAD_OPENED)),
+        Some(_) => return Err(emby.endpoint().refused_itself(UNREAD_OPENED)),
         None => {}
     }
     let Some(source) = opened.sources.into_iter().next() else {
-        return Err(emby.endpoint().refused(UNREAD_OPENED));
+        return Err(emby.endpoint().refused_itself(UNREAD_OPENED));
     };
     let closes_by = source
         .live_stream
@@ -451,7 +451,7 @@ async fn opened(
         .filter(|_| a_play_session(&opened.play_session))
         .map(|live| format!("{live}.{}", opened.play_session));
     let Some(stream) = closes_by.as_deref().and_then(LiveStream::of) else {
-        return Err(emby.endpoint().refused(UNREAD_OPENED));
+        return Err(emby.endpoint().refused_itself(UNREAD_OPENED));
     };
     let served = [&source.direct, &source.path]
         .into_iter()
@@ -459,7 +459,7 @@ async fn opened(
         .find_map(|address| buffered(address));
     let Some((file, container)) = served else {
         closed(emby, stream).await?;
-        return Err(emby.endpoint().refused(UNSERVED));
+        return Err(emby.endpoint().refused_itself(UNSERVED));
     };
     Ok(Some(Tuned {
         closes_by: stream.to_string(),

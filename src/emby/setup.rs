@@ -4,6 +4,7 @@ use super::household::policy::{rewritten_as, Edit};
 use super::household::whoever;
 use super::{Emby, Family, Opened, SERVICE, SETUP_DEVICE};
 use crate::credential::Credential;
+use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
 
@@ -74,6 +75,10 @@ async fn created(emby: &Emby, name: &str, password: &str) -> Result<(), Failure>
             .await?;
         emby.endpoint().expect_success(&response)?;
     }
+    emby.server.given(&Credential {
+        username: name.to_owned(),
+        password: password.to_owned(),
+    });
     let session = first_session(emby, name, password).await?;
     let hidden = rewritten_as(emby, &session, &Edit::Hide).await;
     left(emby, &session).await;
@@ -89,7 +94,7 @@ async fn first_session(emby: &Emby, name: &str, password: &str) -> Result<Opened
             token: signed.token,
             user: signed.id,
         })
-        .ok_or_else(|| emby.endpoint().refused(NOT_SIGNED_IN))
+        .ok_or_else(|| emby.endpoint().refused_itself(NOT_SIGNED_IN))
 }
 
 /// The device `session` was opened as removed, which ends the session and takes the device

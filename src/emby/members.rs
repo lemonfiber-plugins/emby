@@ -37,7 +37,7 @@ impl Emby {
             _ => {}
         }
         if !response.is_success() {
-            return Err(self.endpoint().refused(UNREAD));
+            return Err(self.endpoint().refused_itself(UNREAD));
         }
         let shown: ItemsResource = self.endpoint().decode(&response, UNREAD)?;
         Ok(if shown.items.iter().any(|shown| shown.id == item) {

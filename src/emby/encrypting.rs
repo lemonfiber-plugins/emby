@@ -51,7 +51,7 @@ async fn serve_tls(emby: &Emby, path: &str, pin: &str) -> Result<Applied, Failur
     if path.trim().is_empty() {
         return Err(emby
             .endpoint()
-            .refused("no certificate path was given to serve the internal TLS port with"));
+            .refused_itself("no certificate path was given to serve the internal TLS port with"));
     }
     if !pinned(pin) {
         return Err(emby.endpoint().refused(&format!(

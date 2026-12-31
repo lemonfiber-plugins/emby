@@ -24,7 +24,6 @@ const SETTLED_EVERY: Duration = Duration::from_secs(5);
 impl Locking for Speaking {
     const OWN_PROVIDER: &str = super::OWN_PROVIDER;
     const CLOSED_PROVIDER: Option<&str> = None;
-    const FORGETS: bool = false;
 
     fn locked(policy: &Map<String, Value>) -> bool {
         let at = policy.get(LOCKED_OUT_AT).and_then(Value::as_i64);
@@ -69,7 +68,7 @@ pub(super) async fn told(emby: &Emby, id: &str) -> Result<Opening, Failure> {
     let Some(notes) = &emby.tried else {
         return Err(emby
             .endpoint()
-            .refused("this adapter has nowhere to note what a try has to put back"));
+            .refused_itself("this adapter has nowhere to note what a try has to put back"));
     };
     emby.server.opens_without_password(id, notes).await
 }
