@@ -3,7 +3,9 @@
 //! Emby may let a sign-in with the password before in while the new one is set, so that is set
 //! until no other session of the account is listed, and once more after that. The new password
 //! then has to open and the one before to be refused. Emby refuses either while somebody's
-//! wrong passwords have the account locked, so a lock is taken off before a refusal counts.
+//! wrong passwords have the account locked, so a lock is taken off before a refusal counts. Once
+//! the new one was set, a sign-in that says neither leaves it unknown which one is in force,
+//! whatever kept it from saying so.
 
 use std::time::Duration;
 
@@ -14,7 +16,7 @@ use lemonfiber_ports::service::Failure;
 use serde::Deserialize;
 
 use super::household::policy::{rewritten_as, Edit};
-use super::{Emby, Family, SETUP_DEVICE};
+use super::{Emby, Family, SERVICE, SETUP_DEVICE};
 use crate::credential::Credential;
 
 /// How often the new password is set before a session that stays open is told.
@@ -30,9 +32,6 @@ const PROOFS: usize = 3;
 const LOOKS_APART: Duration = Duration::from_millis(500);
 
 const NOT_TAKEN: &str = "Emby did not take the new password at a sign-in";
-
-const LOCKED: &str = "the new password was set, and Emby lets nobody sign in to the account for a \
-     short while, as it does after wrong passwords, so whether it is in force is not known yet";
 
 const STILL_OPEN: &str = "the new password was set, and another session of the account may still \
      be open, so run it again";
@@ -121,17 +120,24 @@ async fn opened(
     session: &Opened,
 ) -> Result<Option<Opened>, Failure> {
     for _ in 0..PROOFS {
-        match emby.server.signed_in(credential, SETUP_DEVICE).await {
-            Err(Failure::Unauthorised { .. }) => {}
-            signed => return signed.map(Some),
-        }
+        let why = match emby.server.signed_in(credential, SETUP_DEVICE).await {
+            Ok(signed) => return Ok(Some(signed)),
+            Err(why) => why,
+        };
         match locked(emby, session).await {
-            Ok(false) => return Ok(None),
+            Ok(false) if matches!(why, Failure::Unauthorised { .. }) => return Ok(None),
             Ok(true) if rewritten_as(emby, session, &Edit::Unlock).await.is_ok() => {}
             _ => break,
         }
     }
-    Err(emby.endpoint().refused(LOCKED))
+    Err(unknown())
+}
+
+/// The new password set, and whether it is in force not known.
+fn unknown() -> Failure {
+    Failure::Unavailable {
+        service: SERVICE.to_owned(),
+    }
 }
 
 /// Whether Emby holds a moment the account of `session` was locked at.

@@ -26,6 +26,8 @@ struct Room {
     relocks: usize,
     /// Whether it says that it took a password and opens with none.
     shuts: bool,
+    /// Whether it answers no sign-in once a new password was set.
+    dazed: bool,
     /// Whether a new password ends the session that set it as well.
     ends_every_session: bool,
 }
@@ -91,6 +93,9 @@ impl Room {
     fn signed_in(&mut self, password: &str) -> (u16, String) {
         let is_old = password == administrator().password && self.set > 0;
         let is_right = password == self.password || (is_old && self.takes_the_old > 0);
+        if self.dazed && self.set > 0 {
+            return (500, String::new());
+        }
         if is_right && self.set > 0 && self.relocks > 0 {
             self.relocks -= 1;
             self.locked_at = 1_800_000_000_000;
@@ -178,11 +183,7 @@ async fn a_lock_is_taken_off_before_a_refusal_counts() {
         ..Room::default()
     })
     .await;
-    let told = detail(came);
-    assert!(
-        told.contains("not known yet") && told.contains("was set"),
-        "{told}"
-    );
+    assert!(matches!(came, Err(Failure::Unavailable { .. })), "{came:?}");
 
     let (came, _) = replaced(Room {
         relocks: 1,
@@ -190,7 +191,7 @@ async fn a_lock_is_taken_off_before_a_refusal_counts() {
         ..Room::default()
     })
     .await;
-    assert!(detail(came).contains("not known yet"));
+    assert!(matches!(came, Err(Failure::Unavailable { .. })), "{came:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -219,6 +220,17 @@ async fn a_new_password_that_opens_nothing_is_refused_and_not_unauthorised() {
     })
     .await;
     assert!(detail(came).contains("did not take the new password"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sign_in_that_proves_nothing_after_the_change_leaves_it_unknown() {
+    let (came, room) = replaced(Room {
+        dazed: true,
+        ..Room::default()
+    })
+    .await;
+    assert!(matches!(came, Err(Failure::Unavailable { .. })), "{came:?}");
+    assert_eq!(room.password, another_password());
 }
 
 #[tokio::test(start_paused = true)]
