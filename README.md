@@ -63,6 +63,16 @@ pretending: Emby holds no list of addresses trusted to name a client and no list
 of origins a browser may read it from, no outside service holds its accounts, and
 it signs no device in by a code.
 
+## When an account is locked
+
+Emby locks an account after wrong passwords: an administrator's after five in a row,
+anybody else's after ten. It opens again by itself within about two minutes. Until then
+Emby refuses the right password too, so wait before trying again. Emby has no setting for
+this, and lemonfiber cannot change it.
+
+An account that was switched off stays off, however long you wait. An administrator
+switches it on in Emby itself, under Users.
+
 ## Live TV
 
 Emby runs live TV only under an Emby Premiere subscription. The adapter asks Emby
