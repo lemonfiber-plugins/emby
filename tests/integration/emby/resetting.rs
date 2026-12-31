@@ -99,7 +99,19 @@ struct House {
     cut_after: Option<usize>,
     opened: usize,
     loses_the_making: bool,
+    /// How many passwords a session outlives.
+    outlives: usize,
+    /// Whether that session is one Emby does not list.
+    unlisted: bool,
+    /// How many passwords were set.
+    worded: usize,
+    /// How many right passwords come just after somebody's wrong ones locked the account.
+    relocks: usize,
+    /// Whether somebody signs in to an account as soon as it has its name.
+    visited: bool,
 }
+
+const OUTLIVING: &str = "outliving";
 
 type Shared = Arc<Mutex<House>>;
 
@@ -112,6 +124,11 @@ fn house(bo: Account) -> Shared {
         cut_after: None,
         opened: 0,
         loses_the_making: false,
+        outlives: 0,
+        unlisted: false,
+        worded: 0,
+        relocks: 0,
+        visited: false,
     }))
 }
 
@@ -173,8 +190,18 @@ impl House {
                     "Date".to_owned(),
                     "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
                 )],
-                ..reply(200, "{}")
+                ..reply(200, r#"{"Id":"here"}"#)
             },
+            (Method::Get, "/Sessions") => {
+                let listed: Vec<_> = self
+                    .accounts
+                    .iter()
+                    .flat_map(|one| one.sessions.iter().map(move |session| (&one.id, session)))
+                    .filter(|(_, session)| !self.unlisted || *session != OUTLIVING)
+                    .map(|(id, session)| serde_json::json!({ "UserId": id, "DeviceId": session }))
+                    .collect();
+                reply(200, serde_json::Value::from(listed).to_string())
+            }
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
             }
@@ -202,6 +229,10 @@ impl House {
                 self.changes += 1;
                 self.policy(&id, &body)
             }
+            (Method::Post, path) if path == format!("/Users/{id}") => {
+                self.changes += 1;
+                self.called(&id, &text(&body, "Name"))
+            }
             _ => {
                 self.changes += 1;
                 self.worded(&id, &text(&body, "NewPw"))
@@ -216,6 +247,10 @@ impl House {
         let Some(account) = self.accounts.iter_mut().find(|one| one.name == name) else {
             return reply(401, "");
         };
+        if self.relocks > 0 && account.opens(&password) && account.id == MEMBER {
+            self.relocks -= 1;
+            account.locked_at = LOCKED_AT;
+        }
         if account.is_shut() {
             return reply(403, "");
         }
@@ -259,9 +294,28 @@ impl House {
     }
 
     fn worded(&mut self, id: &str, password: &str) -> Response {
+        self.worded += 1;
         if let Some(account) = self.accounts.iter_mut().find(|one| one.id == id) {
             password.clone_into(&mut account.password);
             account.sessions.clear();
+            if self.outlives > 0 {
+                self.outlives -= 1;
+                account.sessions.push(OUTLIVING.to_owned());
+            }
+        }
+        reply(204, "")
+    }
+
+    fn called(&mut self, id: &str, name: &str) -> Response {
+        if self.accounts.iter().any(|one| one.name == name) {
+            return reply(400, "that name is taken");
+        }
+        if let Some(account) = self.accounts.iter_mut().find(|one| one.id == id) {
+            name.clone_into(&mut account.name);
+            if self.visited {
+                account.used = Some("2026-12-29T00:48:16Z");
+                account.sessions.push("visitor".to_owned());
+            }
         }
         reply(204, "")
     }
@@ -320,7 +374,7 @@ fn met() -> Vec<(&'static str, Account, bool)> {
     ]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reset_leaves_the_new_password_alone_and_ends_every_session() {
     for (what, before, owed) in met() {
         let house = house(before);
@@ -338,10 +392,10 @@ async fn a_reset_leaves_the_new_password_alone_and_ends_every_session() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finished_by_the_same() {
     for (what, before, owed) in met() {
-        for cut in 0..4 {
+        for cut in 0..6 {
             let house = house(before.clone());
             seen(&house, |house| house.cut_after = Some(cut));
             let _ = asking(&house).reset(MEMBER, &NEW, owed).await;
@@ -364,7 +418,7 @@ async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finishe
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     let mut administrator = Account::named(MEMBER, "bo", &OLD);
     administrator.administers = true;
@@ -392,7 +446,7 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     assert_eq!(seen(&plain, |house| house.changes), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_account_whose_new_password_is_refused_is_switched_off_again_save_an_administrator() {
     for administers in [false, true] {
         let mut before = Account::named(MEMBER, "bo", &OLD);
@@ -458,7 +512,7 @@ async fn an_account_not_locked_is_left_alone_and_no_provider_emby_does_not_name_
     assert_eq!(seen(&house, |house| house.changes), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_account_made_with_a_password_holds_it_from_the_next_call_and_is_hidden() {
     let dir = Scratch::new("emby-invited");
     let house = house(Account::named(MEMBER, "bo", &OLD));
@@ -520,24 +574,82 @@ async fn an_account_cut_off_before_its_password_is_put_right_while_the_adapter_r
         .await;
 }
 
-#[tokio::test]
-async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_same_invitation() {
+#[tokio::test(start_paused = true)]
+async fn an_account_whose_making_was_never_answered_is_taken_away_and_may_be_made_again() {
     let dir = Scratch::new("emby-unanswered");
     let house = house(Account::named(MEMBER, "bo", &OLD));
     let client = asking(&house).inviting_beneath(dir.path());
     seen(&house, |house| house.loses_the_making = true);
 
-    let told = client.invite("bea", Some(NEW.as_str())).await.err();
-
-    assert!(told.is_some_and(|why| why.to_string().contains("invited again")));
-    let left = held(&house, BEA);
-    assert!(left.is_some_and(|bea| bea.off));
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+    assert_eq!(held(&house, BEA), None);
 
     seen(&house, |house| house.loses_the_making = false);
-    let taken = client.invite("bea", Some(NEW.as_str())).await.ok();
+    let made = client.invite("bea", Some(NEW.as_str())).await.ok();
 
-    assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
+    assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
     let left = held(&house, BEA);
     assert!(left.is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.hidden));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_somebody_got_in_to_while_it_was_made_is_theirs_alone_again() {
+    let dir = Scratch::new("emby-visited");
+    let house = house(Account::named(MEMBER, "bo", &OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| house.visited = true);
+
+    let made = client.invite("bea", Some(NEW.as_str())).await.ok();
+
+    assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
+    let bea = held(&house, BEA);
+    assert!(bea.is_some_and(|bea| bea.opens(&NEW) && bea.sessions.is_empty() && bea.hidden));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_password_is_set_until_no_session_is_left_and_once_more_after_that() {
+    for (outlives, unlisted, passwords) in
+        [(0, false, 2), (1, true, 2), (1, false, 3), (8, false, 10)]
+    {
+        let house = house(Account::named(MEMBER, "bo", &OLD));
+        seen(&house, |house| {
+            house.outlives = outlives;
+            house.unlisted = unlisted;
+        });
+        assert!(asking(&house).reset(MEMBER, &NEW, false).await.is_ok());
+        assert_eq!(seen(&house, |house| house.worded), passwords);
+        assert!(bo(&house).sessions.is_empty());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_stays_open_is_told_and_an_administrator_keeps_the_right() {
+    let mut administrator = Account::named(MEMBER, "bo", &OLD);
+    administrator.administers = true;
+    let house = house(administrator);
+    seen(&house, |house| house.outlives = 99);
+
+    let told = detail(asking(&house).reset(MEMBER, &NEW, true).await);
+
+    assert!(
+        told.contains("may still be open") && told.contains("run it again"),
+        "{told}"
+    );
+    assert_eq!(seen(&house, |house| house.worded), 10);
+    let left = bo(&house);
+    assert!(left.administers && !left.off && left.password == *NEW);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_somebody_locks_at_the_proof_is_unlocked_and_proved_again() {
+    let house = house(Account::named(MEMBER, "bo", &OLD));
+    seen(&house, |house| house.relocks = 2);
+    assert!(asking(&house).reset(MEMBER, &NEW, false).await.is_ok());
+    assert!(bo(&house).opens(&NEW));
+
+    seen(&house, |house| house.relocks = 3);
+    let told = detail(asking(&house).reset(MEMBER, &NEW, false).await);
+    assert!(told.contains("locked for a short while"), "{told}");
+    assert!(!bo(&house).off);
 }

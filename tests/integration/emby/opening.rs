@@ -9,6 +9,7 @@ use super::{reader, MEMBER, SIGNED_IN};
 /// The account `MEMBER` with `more` over a policy of nothing wrong.
 fn account(more: &serde_json::Value) -> Answer {
     let mut policy = serde_json::json!({
+        "IsAdministrator": false,
         "IsDisabled": false,
         "InvalidLoginAttemptCount": 0,
         "LockedOutDate": 0,
@@ -136,7 +137,9 @@ async fn switching_an_account_off_forgets_its_wrong_passwords() {
     let at = kept.join("tried.json");
     assert!(std::fs::write(&at, left).is_ok());
     let four = serde_json::json!({ "InvalidLoginAttemptCount": 4 });
-    let fake = holding(vec![account(&four)], Answer::reply(401, ""));
+    let off = serde_json::json!({ "IsDisabled": true });
+    let reads = vec![account(&four), account(&off)];
+    let fake = holding(reads, Answer::reply(401, ""));
     let client = Arc::new(reader(&fake).trying_beneath(&kept));
 
     assert!(client.suspend(MEMBER).await.is_ok());

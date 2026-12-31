@@ -10,7 +10,6 @@ use async_trait::async_trait;
 
 use super::{configured, rating, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
 use adapter_kit_jellyfin::client::Dialect;
-use adapter_kit_jellyfin::clock;
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
@@ -404,30 +403,37 @@ impl Making for Emby {
         super::SERVICE
     }
 
+    async fn server(&self) -> Result<String, Failure> {
+        self.id().await
+    }
+
     async fn accounts(&self) -> Result<Vec<Member>, Failure> {
         self.household().await
     }
 
-    async fn clock(&self) -> Result<Option<Instant>, Failure> {
-        clock::now(&self.server).await
+    async fn made(&self, drawn: &str) -> Result<Member, Failure> {
+        made(self, drawn).await
     }
 
-    async fn made_at(&self, id: &str, _since: Instant) -> Result<Option<Instant>, Failure> {
-        Ok(resetting::held(self, id).await?.created)
+    async fn closed(&self, id: &str) -> Result<(), Failure> {
+        policy::rewritten(self, id, &policy::Edit::Close).await
     }
 
-    async fn taken_up(&self, id: &str, password: &str) -> Result<(), Failure> {
-        resetting::given(self, id, password).await?;
-        policy::rewritten(self, id, &policy::Edit::Hide).await
+    async fn worded(&self, id: &str, password: &str) -> Result<(), Failure> {
+        resetting::worded(self, id, password).await
     }
 
-    async fn made(&self, name: &str, _password: &str) -> Result<Member, Failure> {
-        made(self, name).await
+    async fn called(&self, id: &str, name: &str) -> Result<(), Failure> {
+        self.named(id, name).await
     }
 
-    async fn finished(&self, id: &str, password: &str) -> Result<(), Failure> {
-        resetting::worded(self, id, password).await?;
-        policy::rewritten(self, id, &policy::Edit::Hide).await
+    async fn opened(&self, id: &str) -> Result<(), Failure> {
+        policy::rewritten(self, id, &policy::Edit::Open).await
+    }
+
+    async fn reset(&self, id: &str, password: &str) -> Result<(), Failure> {
+        let account = resetting::held(self, id).await?;
+        resetting::given(self, &account, password).await
     }
 
     async fn taken_away(&self, id: &str) -> Result<(), Failure> {

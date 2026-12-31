@@ -1,3 +1,4 @@
+use super::changing::{changing, kept, Takes};
 use super::{reader, sent, MEMBER, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
@@ -5,19 +6,13 @@ use lemonfiber_ports::service::{Allowed, Failure, Household, Unrated};
 
 const HELD: &str = r#"{"Id":"4f53cda18c2baa0c0354bb5f9a3ecbe5","Policy":{"IsHidden":true,"EnableAllFolders":true,"EnabledFolders":[],"InvalidLoginAttemptCount":3,"LockedOutDate":1700000000000,"IsDisabled":true,"SimultaneousStreamLimit":2}}"#;
 
-fn written(answers: Vec<Answer>) -> std::sync::Arc<Fake> {
-    let mut all = vec![Answer::reply(200, SIGNED_IN), Answer::reply(200, HELD)];
-    all.extend(answers);
-    Fake::in_turn(all)
-}
-
 fn policy(fake: &Fake) -> serde_json::Value {
     sent(fake, Method::Post, &format!("/Users/{MEMBER}/Policy"))
 }
 
 #[tokio::test]
 async fn what_an_account_may_watch_is_written_over_its_own_policy_with_the_age_as_emby_s_level() {
-    let fake = written(vec![Answer::reply(204, "")]);
+    let fake = changing(HELD, Vec::new());
     let allowed = Allowed {
         libraries: Some(vec!["a2a9b93ad0ac47e5b9640b87906d04f4".to_owned()]),
         age_limit: Some(12),
@@ -42,7 +37,7 @@ async fn what_an_account_may_watch_is_written_over_its_own_policy_with_the_age_a
 
 #[tokio::test]
 async fn nothing_named_leaves_the_policy_as_it_was_and_unrated_content_may_be_let_through() {
-    let fake = written(vec![Answer::reply(204, "")]);
+    let fake = changing(HELD, Vec::new());
     let allowed = Allowed {
         libraries: None,
         age_limit: None,
@@ -61,7 +56,7 @@ async fn nothing_named_leaves_the_policy_as_it_was_and_unrated_content_may_be_le
 
 #[tokio::test]
 async fn a_claimable_account_is_switched_on_with_its_wrong_passwords_and_lockout_forgotten() {
-    let fake = written(vec![Answer::reply(204, "")]);
+    let fake = changing(HELD, Vec::new());
     let allowed = Allowed {
         libraries: Some(Vec::new()),
         age_limit: None,
@@ -88,7 +83,7 @@ async fn a_claimable_account_is_switched_on_with_its_wrong_passwords_and_lockout
 
 #[tokio::test]
 async fn a_suspended_account_is_switched_off_and_kept() {
-    let fake = written(vec![Answer::reply(204, "")]);
+    let fake = changing(HELD, Vec::new());
     assert!(reader(&fake).suspend(MEMBER).await.is_ok());
     assert_eq!(
         policy(&fake).get("IsDisabled"),
@@ -96,27 +91,17 @@ async fn a_suspended_account_is_switched_off_and_kept() {
     );
 }
 
-/// What suspending an account came to, `times` over, where it reads as `held` at first and as
-/// `after` from then on, and Emby answers each writing of its policy as `writes` says in turn.
+/// How often a change is written before it is said not to stand.
+const TRIES: usize = 5;
+
+/// What suspending the account `held` came to each of `times`, where Emby does with each change
+/// what `takes` says, and what it was asked each time: to administer, and to be off.
 async fn suspended(
     held: &str,
-    after: &str,
-    writes: Vec<Answer>,
+    takes: Vec<Takes>,
     times: usize,
 ) -> (Vec<Result<(), String>>, Vec<(bool, bool)>) {
-    let fake = Fake::by_route_in_turn(vec![
-        (
-            Method::Post,
-            "/Users/AuthenticateByName",
-            vec![Answer::reply(200, SIGNED_IN)],
-        ),
-        (Method::Post, "/Policy", writes),
-        (
-            Method::Get,
-            "/Users/",
-            vec![Answer::reply(200, held), Answer::reply(200, after)],
-        ),
-    ]);
+    let fake = changing(held, takes);
     let client = reader(&fake);
     let mut came = Vec::new();
     for _ in 0..times {
@@ -128,17 +113,9 @@ async fn suspended(
             .and_then(serde_json::Value::as_bool)
             .unwrap_or_default()
     };
-    let written = fake
-        .requests()
-        .into_iter()
-        .filter(|request| request.url.ends_with("/Policy"))
-        .filter_map(|request| serde_json::from_str(&request.body?).ok())
-        .map(|policy| {
-            (
-                said(&policy, "IsAdministrator"),
-                said(&policy, "IsDisabled"),
-            )
-        })
+    let written = kept(&fake)
+        .iter()
+        .map(|policy| (said(policy, "IsAdministrator"), said(policy, "IsDisabled")))
         .collect();
     (came, written)
 }
@@ -147,66 +124,101 @@ const ADMINISTERS: &str = r#"{"Policy":{"IsAdministrator":true,"IsDisabled":fals
 
 const A_MEMBER: &str = r#"{"Policy":{"IsAdministrator":false,"IsDisabled":false}}"#;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_administrator_loses_the_role_and_is_then_switched_off() {
-    let taken = || Answer::reply(204, "");
-    let (came, written) = suspended(ADMINISTERS, A_MEMBER, vec![taken()], 1).await;
+    let (came, written) = suspended(ADMINISTERS, Vec::new(), 1).await;
     assert_eq!(came, [Ok(())]);
     assert_eq!(written, [(false, false), (false, true)]);
 
-    let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![taken()], 1).await;
+    let (came, written) = suspended(A_MEMBER, Vec::new(), 1).await;
     assert_eq!(came, [Ok(())]);
     assert_eq!(written, [(false, true)]);
 
-    let broken = Answer::reply(500, "no");
-    let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![broken], 1).await;
+    let broken = vec![Takes::Answers(500); TRIES];
+    let (came, written) = suspended(A_MEMBER, broken, 1).await;
     assert!(
         matches!(came.as_slice(), [Err(why)] if why.contains("HTTP 500")
             && !why.contains("administers")),
         "{came:?}"
     );
-    assert_eq!(written, [(false, true)]);
+    assert_eq!(written, [(false, true); TRIES]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_who_lost_the_role_and_is_still_on_is_said_and_finished_when_asked_again() {
     for failing in [
-        Answer::reply(500, ""),
-        Answer::reply(400, ""),
-        Answer::unreached("gone"),
+        vec![Takes::Answers(500); TRIES],
+        vec![Takes::Answers(400)],
+        vec![Takes::Silent; TRIES],
+        vec![Takes::Loses; TRIES],
     ] {
-        let writes = vec![Answer::reply(204, ""), failing, Answer::reply(204, "")];
-        let (came, written) = suspended(ADMINISTERS, A_MEMBER, writes, 2).await;
+        let demoted: serde_json::Value = serde_json::from_str(A_MEMBER).unwrap_or_default();
+        let demoted = demoted.get("Policy").cloned().unwrap_or_default();
+        let mut expected = vec![(false, false)];
+        expected.extend(failing.iter().map(|_| (false, true)));
+        expected.push((false, true));
+        let mut takes = vec![Takes::PutsBack(demoted)];
+        takes.extend(failing);
+        let (came, written) = suspended(ADMINISTERS, takes, 2).await;
         assert!(
             matches!(came.as_slice(), [Err(why), Ok(())]
                 if why.contains("administers Emby no more and is still switched on")),
             "{came:?}"
         );
-        assert_eq!(written, [(false, false), (false, true), (false, true)]);
+        assert_eq!(written, expected);
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_only_administrator_keeps_the_role_and_is_not_switched_off() {
     for (refused, said) in [
-        (
-            Answer::reply(400, "There must be at least one user"),
-            "the only account that has it",
-        ),
-        (Answer::reply(500, "no"), "HTTP 500"),
+        (vec![Takes::Answers(400)], "the only account that has it"),
+        (vec![Takes::Answers(500); TRIES], "HTTP 500"),
+        (vec![Takes::Answers(404)], "HTTP 404"),
     ] {
-        let (came, written) = suspended(ADMINISTERS, ADMINISTERS, vec![refused], 1).await;
+        let expected = vec![(false, false); refused.len()];
+        let (came, written) = suspended(ADMINISTERS, refused, 1).await;
         assert!(
             matches!(came.as_slice(), [Err(why)] if why.contains(said)),
             "{came:?}"
         );
-        assert_eq!(written, [(false, false)]);
+        assert_eq!(written, expected);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_emby_loses_is_written_again_and_a_lock_put_on_meanwhile_is_no_loss() {
+    let limit = Allowed {
+        libraries: None,
+        age_limit: Some(12),
+        unrated: None,
+    };
+    let fake = changing(HELD, vec![Takes::Loses, Takes::Loses]);
+    assert!(reader(&fake).allow(MEMBER, &limit).await.is_ok());
+    assert_eq!(kept(&fake).len(), 3);
+
+    let locked = |level: u8| {
+        let held: serde_json::Value = serde_json::from_str(HELD).unwrap_or_default();
+        let mut policy = held.get("Policy").cloned().unwrap_or_default();
+        if let Some(policy) = policy.as_object_mut() {
+            policy.insert("MaxParentalRating".to_owned(), level.into());
+            policy.insert("LockedOutDate".to_owned(), 1.into());
+            policy.insert("InvalidLoginAttemptCount".to_owned(), 0.into());
+        }
+        Takes::PutsBack(policy)
+    };
+    let fake = changing(HELD, vec![locked(7)]);
+    assert!(reader(&fake).allow(MEMBER, &limit).await.is_ok());
+    assert_eq!(kept(&fake).len(), 1);
+
+    let fake = changing(HELD, vec![locked(7)]);
+    assert!(reader(&fake).claimable(MEMBER, &limit).await.is_ok());
+    assert_eq!(kept(&fake).len(), 2);
 }
 
 #[tokio::test]
 async fn a_policy_write_emby_refuses_is_an_error_and_an_account_without_one_is_refused() {
-    let refused = written(vec![Answer::reply(400, "")]);
+    let refused = changing(HELD, vec![Takes::Answers(400)]);
     assert!(reader(&refused).suspend(MEMBER).await.is_err());
     let bare = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),

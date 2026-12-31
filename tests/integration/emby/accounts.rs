@@ -108,6 +108,10 @@ async fn an_invitation_makes_an_account_with_no_password_and_hides_it() {
         Answer::reply(200, made),
         Answer::reply(200, made),
         Answer::reply(204, ""),
+        Answer::reply(
+            200,
+            made.replace(r#""IsHidden":false"#, r#""IsHidden":true"#),
+        ),
     ]);
     let invited = reader(&fake).invite("ana", None).await;
     assert!(invited.is_ok_and(|member| member.name == "ana" && !member.claimed));

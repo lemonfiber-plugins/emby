@@ -65,6 +65,7 @@ fn header(request: &Request, name: &str) -> Option<String> {
 }
 
 mod accounts;
+mod changing;
 mod declaring;
 mod encrypting;
 mod furnishing;

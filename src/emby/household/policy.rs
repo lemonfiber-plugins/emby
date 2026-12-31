@@ -1,5 +1,6 @@
 use super::super::{rating, Emby, Family, Opened};
-use lemonfiber_ports::http::{Method, Response};
+use adapter_kit_jellyfin::standing::Policy;
+use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Allowed, Failure, Unrated};
 
 const EVERY_LIBRARY: &str = "EnableAllFolders";
@@ -52,6 +53,8 @@ pub(in super::super) enum Edit<'a> {
     Suspend,
     /// An administrator no more, and otherwise as it was.
     Demote,
+    /// Switched off and hidden, as one being made is.
+    Close,
     Hide,
     /// Switched on, its wrong passwords and its lock forgotten.
     Open,
@@ -69,22 +72,25 @@ pub(in super::super) async fn rewritten(
     if !crate::shape::an_account(id) {
         return Err(emby.misshapen("an account"));
     }
-    let response = emby
-        .as_admin(Method::Get, &format!("/Users/{id}"), None)
-        .await?;
-    let administered = matches!(edit, Edit::Suspend) && administers(&response);
+    let mut policy = emby.policy(id).await?;
+    let administered = matches!(edit, Edit::Suspend)
+        && policy.get(ADMINISTRATOR) == Some(&serde_json::Value::Bool(true));
     if administered {
-        let demoted = edited(emby, &response, &Edit::Demote)?;
-        let response = written(emby, id, demoted).await?;
-        if response.status == KEPT {
-            return Err(emby.endpoint().refused(STILL_ADMINISTERS));
+        edited(&mut policy, &Edit::Demote);
+        if let Some(refusal) = emby.stood(id, &policy, moving(&Edit::Demote)).await? {
+            if refusal.status == KEPT {
+                return Err(emby.endpoint().refused(STILL_ADMINISTERS));
+            }
+            return emby.endpoint().expect_success(&refusal);
         }
-        emby.endpoint().expect_success(&response)?;
     }
-    let policy = edited(emby, &response, edit)?;
-    let done = written(emby, id, policy)
+    edited(&mut policy, edit);
+    let done = emby
+        .stood(id, &policy, moving(edit))
         .await
-        .and_then(|response| emby.endpoint().expect_success(&response));
+        .and_then(|refusal| {
+            refusal.map_or(Ok(()), |refusal| emby.endpoint().expect_success(&refusal))
+        });
     done.map_err(|why| {
         if administered {
             emby.endpoint().refused(&format!("{STILL_ON}: {why}"))
@@ -94,15 +100,13 @@ pub(in super::super) async fn rewritten(
     })
 }
 
-async fn written(emby: &Emby, id: &str, policy: String) -> Result<Response, Failure> {
-    let path = format!("/Users/{id}/Policy");
-    emby.as_admin(Method::Post, &path, Some(policy)).await
-}
-
-/// Whether the account read as `response` administers Emby.
-fn administers(response: &Response) -> bool {
-    let held = serde_json::from_str::<serde_json::Value>(&response.body).unwrap_or_default();
-    held.pointer("/Policy/IsAdministrator") == Some(&serde_json::Value::Bool(true))
+/// What of an account moves by itself while `edit` is written: its count of wrong passwords,
+/// and its lock where `edit` does not take that off.
+const fn moving(edit: &Edit<'_>) -> &'static [&'static str] {
+    match edit {
+        Edit::Claimable(_) | Edit::Open | Edit::Unlock => &[WRONG_SO_FAR],
+        _ => &[WRONG_SO_FAR, LOCKED_OUT_AT],
+    }
 }
 
 pub(in super::super) async fn rewritten_as(
@@ -118,19 +122,9 @@ pub(in super::super) async fn rewritten_as(
             &session.token,
         ))
         .await?;
-    let policy = edited(emby, &response, edit)?;
-    let writing = Family::carried(
-        &emby.request(Method::Post, &format!("{path}/Policy"), Some(policy)),
-        &session.token,
-    );
-    let response = emby.endpoint().send(&writing).await?;
-    emby.endpoint().expect_success(&response)
-}
-
-fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, Failure> {
     let held: serde_json::Value = emby
         .endpoint()
-        .decode(response, "what the account is allowed could not be read")?;
+        .decode(&response, "what the account is allowed could not be read")?;
     let Some(mut policy) = held
         .get(POLICY)
         .and_then(serde_json::Value::as_object)
@@ -138,11 +132,22 @@ fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, F
     else {
         return Err(emby.endpoint().refused("the account carries no policy"));
     };
+    edited(&mut policy, edit);
+    let body = serde_json::Value::Object(policy).to_string();
+    let writing = Family::carried(
+        &emby.request(Method::Post, &format!("{path}/Policy"), Some(body)),
+        &session.token,
+    );
+    let response = emby.endpoint().send(&writing).await?;
+    emby.endpoint().expect_success(&response)
+}
+
+fn edited(policy: &mut Policy, edit: &Edit<'_>) {
     match edit {
-        Edit::Allow(allowed) => narrowed(&mut policy, allowed),
+        Edit::Allow(allowed) => narrowed(policy, allowed),
         Edit::Claimable(allowed) => {
-            narrowed(&mut policy, allowed);
-            unlocked(&mut policy);
+            narrowed(policy, allowed);
+            unlocked(policy);
             policy.insert(DISABLED.to_owned(), false.into());
         }
         Edit::Suspend => {
@@ -153,27 +158,30 @@ fn edited(emby: &Emby, response: &Response, edit: &Edit<'_>) -> Result<String, F
         Edit::Demote => {
             policy.insert(ADMINISTRATOR.to_owned(), false.into());
         }
+        Edit::Close => {
+            policy.insert(DISABLED.to_owned(), true.into());
+            policy.insert(HIDDEN.to_owned(), true.into());
+        }
         Edit::Hide => {
             policy.insert(HIDDEN.to_owned(), true.into());
         }
         Edit::Open => {
-            unlocked(&mut policy);
+            unlocked(policy);
             policy.insert(DISABLED.to_owned(), false.into());
         }
         Edit::Promote => {
             policy.insert(ADMINISTRATOR.to_owned(), true.into());
         }
-        Edit::Unlock => unlocked(&mut policy),
+        Edit::Unlock => unlocked(policy),
     }
-    Ok(serde_json::Value::Object(policy).to_string())
 }
 
-fn unlocked(policy: &mut serde_json::Map<String, serde_json::Value>) {
+fn unlocked(policy: &mut Policy) {
     policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
     policy.insert(LOCKED_OUT_AT.to_owned(), 0.into());
 }
 
-fn narrowed(policy: &mut serde_json::Map<String, serde_json::Value>, allowed: &Allowed) {
+fn narrowed(policy: &mut Policy, allowed: &Allowed) {
     if let Some(libraries) = &allowed.libraries {
         policy.insert(EVERY_LIBRARY.to_owned(), false.into());
         policy.insert(CHOSEN_LIBRARIES.to_owned(), libraries.clone().into());

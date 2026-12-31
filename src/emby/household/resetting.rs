@@ -3,9 +3,16 @@
 //! Emby sets a password in one step, whatever the account is, so nothing is taken from it
 //! first: cut off after that step, it opens with the new password alone or is as shut as it
 //! was, and the same reset again finishes it.
+//!
+//! Emby may let a sign-in with the password before in while the new one is set, so that is set
+//! until no session of the account is left. Emby lists one person for each device, so a session
+//! of theirs behind somebody else's on a shared device is not listed, which is why the password
+//! is set once more after nothing is.
+
+use std::time::Duration;
 
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, HoldAside};
+use lemonfiber_ports::service::{Failure, HoldAside, Household as _, Signed};
 
 use super::policy::{self, Edit};
 use super::{whoever, PolicyResource, UserResource};
@@ -14,6 +21,21 @@ use crate::shape::an_account;
 
 /// The device a new password is proved from.
 const PROVING_DEVICE: &str = "lemonfiber-reset";
+
+/// How often a new password is set before a session that stays open is told.
+const PASSWORDS: usize = 10;
+
+/// How long after one look at the open sessions the next one is.
+const LOOKS_APART: Duration = Duration::from_millis(500);
+
+/// How often a new password is proved where somebody else's wrong ones lock the account.
+const PROOFS: usize = 3;
+
+const STILL_OPEN: &str = "the new password is set, and a session of theirs may still be open, so \
+     run it again";
+
+const LOCKED_AGAIN: &str = "the new password is set, and somebody's wrong passwords keep the \
+     account locked for a short while, so run it again";
 
 const ELSEWHERE: &str = "the account is signed in by another service, so its password is not \
      kept at Emby";
@@ -63,22 +85,52 @@ pub(super) async fn reset(
         return Err(emby.endpoint().refused(NOT_OWED));
     }
     emby.untried(id)?;
-    given(emby, id, password).await?;
-    proved(emby, &account, password).await?;
+    given(emby, &account, password).await?;
     if owed && !administers {
         policy::rewritten(emby, id, &Edit::Promote).await?;
     }
     Ok(())
 }
 
-/// Have the account `id` open with `password` alone.
-pub(super) async fn given(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
-    worded(emby, id, password).await?;
-    policy::rewritten(emby, id, &Edit::Open).await
+/// Have `account` open with `password` alone, every session it had ended, and prove it.
+pub(super) async fn given(
+    emby: &Emby,
+    account: &UserResource,
+    password: &str,
+) -> Result<(), Failure> {
+    put_out(emby, &account.id, password).await?;
+    policy::rewritten(emby, &account.id, &Edit::Open).await?;
+    proved(emby, account, password).await
 }
 
-/// Set the password of the account `id`, which ends every session it has.
+/// Set the password of the account `id` until no session of it is left, and once more after
+/// that.
+async fn put_out(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
+    let mut left = true;
+    for _ in 0..PASSWORDS {
+        worded(emby, id, password).await?;
+        let before = std::mem::replace(&mut left, listed(emby, id).await?);
+        if !before && !left {
+            return Ok(());
+        }
+    }
+    Err(emby.endpoint().refused(STILL_OPEN))
+}
+
+/// Whether Emby lists a session of the account `id` at one of two looks.
+async fn listed(emby: &Emby, id: &str) -> Result<bool, Failure> {
+    if !emby.sessions(id).await?.is_empty() {
+        return Ok(true);
+    }
+    tokio::time::sleep(LOOKS_APART).await;
+    Ok(!emby.sessions(id).await?.is_empty())
+}
+
+/// Set the password of the account `id`.
 pub(super) async fn worded(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
+    if !an_account(id) {
+        return Err(emby.misshapen("an account"));
+    }
     let body = serde_json::json!({ "NewPw": password }).to_string();
     let response = emby
         .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
@@ -86,10 +138,27 @@ pub(super) async fn worded(emby: &Emby, id: &str, password: &str) -> Result<(), 
     emby.endpoint().expect_success(&response)
 }
 
-/// Prove that `password` opens `account`, by a sign-in that is ended again, and switch the
-/// account off where it does not, save an administrator, who would lose that right by it.
+/// Prove that `password` opens `account`, taking off a lock somebody else's wrong passwords
+/// put on it meanwhile.
 async fn proved(emby: &Emby, account: &UserResource, password: &str) -> Result<(), Failure> {
-    let signed = whoever(emby, &account.name, password, PROVING_DEVICE).await?;
+    for _ in 0..PROOFS {
+        match whoever(emby, &account.name, password, PROVING_DEVICE).await {
+            Err(Failure::Unavailable { .. }) => {
+                policy::rewritten(emby, &account.id, &Edit::Unlock).await?;
+            }
+            signed => return opened(emby, account, signed?).await,
+        }
+    }
+    Err(emby.endpoint().refused(LOCKED_AGAIN))
+}
+
+/// End the session `signed` that proved the password of `account`, and switch the account off
+/// where there is none, save an administrator, who would lose that right by it.
+async fn opened(
+    emby: &Emby,
+    account: &UserResource,
+    signed: Option<Signed>,
+) -> Result<(), Failure> {
     let Some(signed) = signed.filter(|signed| signed.id == account.id) else {
         let administers = account
             .policy
