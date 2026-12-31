@@ -24,6 +24,7 @@ const SETTLED_EVERY: Duration = Duration::from_secs(5);
 impl Locking for Speaking {
     const OWN_PROVIDER: &str = super::OWN_PROVIDER;
     const CLOSED_PROVIDER: Option<&str> = None;
+    const FORGETS: bool = false;
 
     fn locked(policy: &Map<String, Value>) -> bool {
         let at = policy.get(LOCKED_OUT_AT).and_then(Value::as_i64);

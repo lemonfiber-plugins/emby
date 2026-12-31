@@ -14,6 +14,8 @@ use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use adapter_kit_jellyfin::recounting::Activity;
+use lemonfiber_contract::capabilities::identity::source;
+use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
     Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Locks, Member,
@@ -50,6 +52,22 @@ const GONE: u16 = 404;
 /// Why no account is given a number of wrong passwords.
 const NO_NUMBER_PER_ACCOUNT: &str = "Emby locks an account after wrong passwords by a rule of its \
      own, and keeps no number per account";
+
+/// Each operation of `identity.source` this adapter refuses whatever is asked.
+pub(crate) const WITHHELD: &[Reasoned] = &[
+    Reasoned {
+        operation: source::sign_in_by_code::OPERATION,
+        why: OWN_ACCOUNTS,
+    },
+    Reasoned {
+        operation: source::signed_by_code::OPERATION,
+        why: OWN_ACCOUNTS,
+    },
+    Reasoned {
+        operation: source::lock_after::OPERATION,
+        why: NO_NUMBER_PER_ACCOUNT,
+    },
+];
 
 /// Why no account is given a password that is none.
 const NO_PASSWORD: &str = "no password was given for the account";
@@ -243,11 +261,11 @@ impl Household for Emby {
     }
 
     async fn sign_in_by_code(&self, _device: &str) -> Result<SignInCode, Failure> {
-        Err(Family::unsupported(OWN_ACCOUNTS))
+        Err(Failure::withheld())
     }
 
     async fn signed_by_code(&self, _id: &str) -> Result<Option<Signed>, Failure> {
-        Err(Family::unsupported(OWN_ACCOUNTS))
+        Err(Failure::withheld())
     }
 
     async fn invite(&self, name: &str, password: Option<&str>) -> Result<Member, Failure> {
@@ -272,7 +290,7 @@ impl Household for Emby {
     }
 
     async fn lock_after(&self, _id: &str, _wrong: u32) -> Result<(), Failure> {
-        Err(Family::unsupported(NO_NUMBER_PER_ACCOUNT))
+        Err(Failure::withheld())
     }
 
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {

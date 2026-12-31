@@ -6,11 +6,12 @@ use std::sync::Arc;
 use lemonfiber_adapter_kit::members::Asking;
 use lemonfiber_adapter_kit::recounting::Recounter;
 use lemonfiber_adapter_kit::{Kit, Readiness};
-use lemonfiber_contract::adapter::{About, Release};
+use lemonfiber_contract::adapter::{About, Release, Statement};
 use lemonfiber_contract::capabilities::{identity, media};
+use lemonfiber_contract::Spoken;
 use lemonfiber_ports::narration::Narrator;
 
-use crate::emby::{presented, Emby, Happenings, SERVICE};
+use crate::emby::{household, presented, serving, tuning, Emby, Happenings, SERVICE};
 
 /// Where Emby answers, by its service id and the port it listens on.
 pub const ADDRESS: &str = "http://emby:8096";
@@ -20,29 +21,26 @@ pub const UPSTREAM: &str = "Emby Server";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
-/// The minor of `media.serve` this adapter answers.
-const MEDIA_SERVE_MINOR: u32 = 3;
+/// The minor of `media.serve` this adapter knows every operation and field up to.
+const MEDIA_SERVE_MINOR: u32 = 10;
 
-/// The minor of `identity.source` this adapter answers.
-const IDENTITY_MINOR: u32 = 4;
+/// The minor of `identity.source` this adapter knows every operation and field up to.
+const IDENTITY_SOURCE_MINOR: u32 = 4;
 
-/// What this adapter says it is: the contracts it speaks and the release it supports.
-#[must_use]
-pub fn about() -> About {
-    About {
-        speaks: vec![
-            lemonfiber_contract::spoken_at(
-                media::serve::CAPABILITY,
-                media::serve::MAJOR,
-                MEDIA_SERVE_MINOR,
-            ),
-            lemonfiber_contract::spoken_at(
-                identity::source::CAPABILITY,
-                identity::source::MAJOR,
-                IDENTITY_MINOR,
-            ),
-        ],
-        upstream: UPSTREAM.to_owned(),
+/// Each contract this adapter speaks, without the operations it refuses whatever is asked, and
+/// with those the recorded Emby cannot show.
+const SPEAKS: &[Spoken] = &[
+    media::serve::speaking(MEDIA_SERVE_MINOR)
+        .without(serving::WITHHELD)
+        .unshown(tuning::UNSHOWN),
+    identity::source::speaking(IDENTITY_SOURCE_MINOR).without(household::WITHHELD),
+];
+
+/// What this adapter states of itself: what it speaks and offers, and the release it supports.
+fn statement() -> Statement {
+    Statement {
+        speaks: SPEAKS,
+        upstream: UPSTREAM,
         releases: vec![Release {
             version: RELEASE.to_owned(),
             digest: DIGEST.to_owned(),
@@ -50,11 +48,17 @@ pub fn about() -> About {
     }
 }
 
+/// What this adapter says it is.
+#[must_use]
+pub fn about() -> About {
+    statement().about()
+}
+
 /// Both contracts, served from `emby` under `key`, ready while Emby answers, and the
 /// guard's question about an item answered by asking Emby with the member's token.
 #[must_use]
 pub fn kit(key: String, emby: Arc<Emby>) -> Kit {
-    serving(Kit::new(key, about()), emby)
+    answering(Kit::new(key, statement()), emby)
 }
 
 /// Both contracts, served from `emby` under `key`, telling the core what happened with
@@ -69,12 +73,12 @@ pub fn recounting_kit(
     let happenings = Arc::new(Happenings(Arc::downgrade(&emby)));
     let recounter = Recounter::new(SERVICE, configuration, happenings, narrator);
     emby.recounted_by(recounter.clone());
-    serving(Kit::new(key, about()).recounted_by(recounter), emby)
+    answering(Kit::new(key, statement()).recounted_by(recounter), emby)
 }
 
 /// `kit` ready while Emby answers, serving both contracts from `emby` and answering the
 /// guard's question about an item by asking Emby with the member's token.
-fn serving(kit: Kit, emby: Arc<Emby>) -> Kit {
+fn answering(kit: Kit, emby: Arc<Emby>) -> Kit {
     let asked = Arc::clone(&emby);
     let ready: Readiness = Arc::new(move || {
         let asked = Arc::clone(&asked);

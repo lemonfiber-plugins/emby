@@ -3,6 +3,8 @@ use async_trait::async_trait;
 use super::{rating, Emby, Family};
 use crate::shape::{a_live_stream_file, a_play_session, Account, Item, LiveStream};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
+use lemonfiber_contract::capabilities::media::serve;
+use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::instant::HOUR;
 use lemonfiber_ports::service::{
@@ -29,6 +31,29 @@ const NOT_ALLOWED: &str = "NotAllowed";
 
 const UNLICENSED: &str =
     "Emby runs live TV only under an Emby Premiere subscription, and this Emby did not say it holds one";
+
+const NO_SUBSCRIPTION: &str =
+    "The Emby the recordings are taken from holds no Emby Premiere subscription";
+
+/// Each operation of `media.serve` the recordings cannot show.
+pub(crate) const UNSHOWN: &[Reasoned] = &[
+    Reasoned {
+        operation: serve::channels::OPERATION,
+        why: NO_SUBSCRIPTION,
+    },
+    Reasoned {
+        operation: serve::guide::OPERATION,
+        why: NO_SUBSCRIPTION,
+    },
+    Reasoned {
+        operation: serve::tune::OPERATION,
+        why: NO_SUBSCRIPTION,
+    },
+    Reasoned {
+        operation: serve::untune::OPERATION,
+        why: NO_SUBSCRIPTION,
+    },
+];
 
 const UNREAD_ACCESS: &str = "whether the account may watch live TV could not be read";
 

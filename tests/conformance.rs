@@ -78,7 +78,7 @@ fn the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it() {
         lemonfiber_plugin::conformance::unsaid(
             &root(),
             "emby-adapter",
-            &emby_adapter::adapter::about().speaks
+            &emby_adapter::adapter::about()
         ),
         Vec::<String>::new()
     );

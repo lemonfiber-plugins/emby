@@ -771,7 +771,7 @@ async fn a_device_emby_dates_never_or_in_a_way_no_instant_reads_was_seen_at_no_t
 async fn no_code_signs_a_member_in_since_emby_holds_its_accounts_itself() {
     let fake = Fake::in_turn(Vec::new());
     let client = reader(&fake);
-    let unsupported = |said: &Failure| matches!(said, Failure::Unsupported { detail, .. } if detail.contains("holds its accounts itself"));
+    let unsupported = |said: &Failure| matches!(said, Failure::Unsupported { .. });
     assert!(client
         .sign_in_by_code("phone-1")
         .await

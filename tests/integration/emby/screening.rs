@@ -128,7 +128,7 @@ async fn a_code_another_device_shows_is_answered_unsupported_and_emby_is_not_ask
     let emby = reader(&fake);
     assert!(matches!(
         emby.approve_code(MEMBER, "123456").await,
-        Err(Failure::Unsupported { detail, .. }) if detail.contains("approves no code")
+        Err(Failure::Unsupported { .. })
     ));
     assert!(fake.requests().is_empty());
 }

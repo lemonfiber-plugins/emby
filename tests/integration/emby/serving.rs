@@ -42,11 +42,11 @@ async fn its_sessions_and_plays_are_answered_unsupported_and_emby_is_not_asked()
     let emby = reader(&fake);
     assert!(matches!(
         emby.sessions().await,
-        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+        Err(Failure::Unsupported { .. })
     ));
     assert!(matches!(
         emby.played(Instant::EPOCH, 5).await,
-        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+        Err(Failure::Unsupported { .. })
     ));
     assert!(fake.requests().is_empty());
 }

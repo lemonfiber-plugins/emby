@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::item::ItemResource;
-use super::{seen, Emby, Family};
+use super::{seen, Emby};
 use crate::shape::{a_device, Account, Item as ItemId};
 use adapter_kit_jellyfin::playing::SESSIONS;
 use lemonfiber_adapter_kit::endpoint::form_encoded;
@@ -17,9 +17,6 @@ const TICKS: u64 = 10_000_000;
 pub(super) const ABSENT: u16 = 404;
 
 const DETAILED: &str = "Overview,Genres,OfficialRating,PremiereDate,ProductionYear,ProviderIds";
-
-const NO_CODES: &str =
-    "This adapter approves no code another device shows on Emby, and declares no media.serve minor holding it";
 
 #[derive(serde::Deserialize)]
 struct DetailResource {
@@ -149,7 +146,7 @@ impl Screening for Emby {
     }
 
     async fn approve_code(&self, _member: &str, _code: &str) -> Result<bool, Failure> {
-        Err(Family::unsupported(NO_CODES))
+        Err(Failure::withheld())
     }
 }
 

@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 
-use super::{keys, Emby, Family};
+use super::{keys, Emby};
+use lemonfiber_contract::capabilities::media::serve;
+use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
@@ -18,25 +20,60 @@ const NO_ORIGINS: &str =
 
 const NO_OUTSIDE: &str = "No outside service holds the accounts of an Emby set up on its own";
 
-const NO_REPORTING: &str =
-    "This adapter reports no sessions or plays of Emby, and declares no media.serve minor holding them";
+const NO_CODES: &str = "This adapter approves no code another device shows on Emby";
+
+/// Each operation of `media.serve` this adapter refuses whatever is asked.
+pub(crate) const WITHHELD: &[Reasoned] = &[
+    Reasoned {
+        operation: serve::known_proxies::OPERATION,
+        why: NO_PROXIES,
+    },
+    Reasoned {
+        operation: serve::trust_only::OPERATION,
+        why: NO_PROXIES,
+    },
+    Reasoned {
+        operation: serve::allowed_origins::OPERATION,
+        why: NO_ORIGINS,
+    },
+    Reasoned {
+        operation: serve::allow_only::OPERATION,
+        why: NO_ORIGINS,
+    },
+    Reasoned {
+        operation: serve::allow_origins::OPERATION,
+        why: NO_ORIGINS,
+    },
+    Reasoned {
+        operation: serve::account::OPERATION,
+        why: NO_OUTSIDE,
+    },
+    Reasoned {
+        operation: serve::listed_as::OPERATION,
+        why: NO_OUTSIDE,
+    },
+    Reasoned {
+        operation: serve::approve_code::OPERATION,
+        why: NO_CODES,
+    },
+];
 
 #[async_trait]
 impl Fronted for Emby {
     async fn known_proxies(&self) -> Result<Vec<String>, Failure> {
-        Err(Family::unsupported(NO_PROXIES))
+        Err(Failure::withheld())
     }
 
     async fn trust_only(&self, _address: &str) -> Result<(), Failure> {
-        Err(Family::unsupported(NO_PROXIES))
+        Err(Failure::withheld())
     }
 
     async fn allowed_origins(&self) -> Result<Vec<String>, Failure> {
-        Err(Family::unsupported(NO_ORIGINS))
+        Err(Failure::withheld())
     }
 
     async fn allow_only(&self, _origin: &str) -> Result<(), Failure> {
-        Err(Family::unsupported(NO_ORIGINS))
+        Err(Failure::withheld())
     }
 
     async fn restart(&self) -> Result<(), Failure> {
@@ -48,7 +85,7 @@ impl Fronted for Emby {
 #[async_trait]
 impl Allowing for Emby {
     async fn allow_origins(&self, _origins: &[String]) -> Result<(), Failure> {
-        Err(Family::unsupported(NO_ORIGINS))
+        Err(Failure::withheld())
     }
 }
 
@@ -79,21 +116,21 @@ impl AppKeys for Emby {
     }
 
     async fn account(&self, _app: &str) -> Result<OutsideAccount, Failure> {
-        Err(Family::unsupported(NO_OUTSIDE))
+        Err(Failure::withheld())
     }
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
-        Err(Family::unsupported(NO_OUTSIDE))
+        Err(Failure::withheld())
     }
 }
 
 #[async_trait]
 impl Reporting for Emby {
     async fn sessions(&self) -> Result<Vec<Streaming>, Failure> {
-        Err(Family::unsupported(NO_REPORTING))
+        Err(Failure::withheld())
     }
 
     async fn played(&self, _since: Instant, _most: u32) -> Result<Option<Vec<Played>>, Failure> {
-        Err(Family::unsupported(NO_REPORTING))
+        Err(Failure::withheld())
     }
 }
