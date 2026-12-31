@@ -398,6 +398,10 @@ impl Household for Emby {
     }
 }
 
+/// Said where an account opened to somebody before its password was set.
+const SIGNED_IN_TO: &str = "somebody signed in to the account while it was being made, so it is \
+     not handed out";
+
 #[async_trait]
 impl Making for Emby {
     fn service(&self) -> &'static str {
@@ -427,7 +431,12 @@ impl Making for Emby {
 
     async fn finished(&self, id: &str, password: &str) -> Result<(), Failure> {
         resetting::worded(self, id, password).await?;
-        policy::rewritten(self, id, &policy::Edit::Hide).await
+        policy::rewritten(self, id, &policy::Edit::Hide).await?;
+        let made = resetting::held(self, id).await?.member();
+        if made.last_seen.is_some() {
+            return Err(self.endpoint().refused(SIGNED_IN_TO));
+        }
+        Ok(())
     }
 
     async fn taken_away(&self, id: &str) -> Result<(), Failure> {

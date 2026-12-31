@@ -99,6 +99,7 @@ struct House {
     cut_after: Option<usize>,
     opened: usize,
     loses_the_making: bool,
+    entered_while_made: bool,
 }
 
 type Shared = Arc<Mutex<House>>;
@@ -112,6 +113,7 @@ fn house(bo: Account) -> Shared {
         cut_after: None,
         opened: 0,
         loses_the_making: false,
+        entered_while_made: false,
     }))
 }
 
@@ -186,8 +188,12 @@ impl House {
                 self.changes += 1;
                 let name = text(&body, "Name");
                 assert_eq!(body.as_object().map(serde_json::Map::len), Some(1));
-                self.accounts
-                    .push(Account::named(BEA, &name, &no_password()));
+                let mut made = Account::named(BEA, &name, &no_password());
+                if self.entered_while_made {
+                    made.used = Some("2026-12-29T00:48:15Z");
+                    made.sessions.push("somebody".to_owned());
+                }
+                self.accounts.push(made);
                 if self.loses_the_making {
                     return reply(503, "");
                 }
@@ -540,4 +546,18 @@ async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_s
     let left = held(&house, BEA);
     assert!(left.is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.hidden));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
+}
+
+#[tokio::test]
+async fn an_account_somebody_signed_in_to_before_its_password_is_not_handed_out() {
+    let dir = Scratch::new("emby-entered");
+    let house = house(Account::named(MEMBER, "bo", &OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| house.entered_while_made = true);
+
+    let told = client.invite("bea", Some(NEW.as_str())).await.err();
+
+    assert!(told.is_some_and(|why| why.to_string().contains("while it was being made")));
+    assert!(held(&house, BEA)
+        .is_some_and(|bea| bea.off && bea.sessions.is_empty() && !bea.opens(&no_password())));
 }
