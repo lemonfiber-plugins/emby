@@ -21,7 +21,7 @@ use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
     Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Locks, Member,
     NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
-    Signed, Unrated,
+    Signed, TakenOut, Unrated,
 };
 use lemonfiber_ports::Instant;
 
@@ -176,6 +176,7 @@ impl UserResource {
             },
             last_seen: self.last_activity.max(self.last_login),
             last_signed_in: self.last_login,
+            taken_out: TakenOut::Deleted,
         }
     }
 

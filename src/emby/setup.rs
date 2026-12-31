@@ -4,7 +4,6 @@ use super::household::policy::{rewritten_as, Edit};
 use super::household::whoever;
 use super::{Emby, Family, Opened, SERVICE, SETUP_DEVICE};
 use crate::credential::Credential;
-use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
 
