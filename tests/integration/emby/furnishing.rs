@@ -49,27 +49,41 @@ fn offering(
     folder_there: u16,
     added: u16,
 ) -> std::sync::Arc<Fake> {
-    Fake::by_route(vec![
+    let mut after: serde_json::Value = serde_json::from_str(libraries).unwrap_or_default();
+    if let Some(after) = after.as_array_mut() {
+        after.push(serde_json::json!({ "Name": "Movies", "Locations": [MOVIES] }));
+    }
+    let libraries = vec![
+        Answer::reply(200, libraries),
+        Answer::reply(200, after.to_string()),
+    ];
+    shelves(available, libraries, folder_there, added)
+}
+
+/// An Emby whose libraries read as each of `libraries` in turn.
+fn shelves(
+    available: Answer,
+    libraries: Vec<Answer>,
+    folder_there: u16,
+    added: u16,
+) -> std::sync::Arc<Fake> {
+    Fake::by_route_in_turn(vec![
         (
             Method::Post,
             "/Users/AuthenticateByName",
-            Answer::reply(200, SIGNED_IN),
+            vec![Answer::reply(200, SIGNED_IN)],
         ),
-        (Method::Get, "/Libraries/AvailableOptions", available),
-        (
-            Method::Get,
-            "/Library/VirtualFolders",
-            Answer::reply(200, libraries),
-        ),
+        (Method::Get, "/Libraries/AvailableOptions", vec![available]),
+        (Method::Get, "/Library/VirtualFolders", libraries),
         (
             Method::Post,
             "/Environment/ValidatePath",
-            Answer::reply(folder_there, ""),
+            vec![Answer::reply(folder_there, "")],
         ),
         (
             Method::Post,
             "/Library/VirtualFolders",
-            Answer::reply(added, ""),
+            vec![Answer::reply(added, "")],
         ),
     ])
 }
@@ -230,4 +244,17 @@ async fn libraries_that_cannot_be_read_a_folder_check_refused_or_an_add_refused_
         reader(&refusing).furnish(&[filed("movies", MOVIES)]).await,
         Err(Failure::Refused { .. })
     ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_library_that_does_not_show_is_looked_for_again_and_never_added_twice() {
+    let empty = vec![Answer::reply(200, "[]")];
+    let fake = shelves(Answer::reply(200, AVAILABLE), empty, 204, 204);
+    let told = reader(&fake).furnish(&[filed("movies", MOVIES)]).await;
+    assert!(told.is_err_and(|why| why.to_string().contains("does not show it")));
+    let added = written(&fake)
+        .into_iter()
+        .filter(|(_, url)| url.contains("/Library/VirtualFolders"))
+        .count();
+    assert_eq!(added, 1);
 }

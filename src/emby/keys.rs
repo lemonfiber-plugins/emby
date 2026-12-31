@@ -4,7 +4,7 @@ use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Astray, Dated, Failure};
 
-use super::{Emby, Family};
+use super::{seen, Emby, Family};
 use crate::shape::a_key;
 
 const KEYS: &str = "/Auth/Keys";
@@ -33,13 +33,16 @@ pub(super) async fn astray(emby: &Emby, app: &str) -> Result<Vec<Astray>, Failur
     Ok(Vec::new())
 }
 
-async fn listed(emby: &Emby, app: &str) -> Result<Vec<Key>, Failure> {
+async fn held(emby: &Emby) -> Result<Vec<Key>, Failure> {
     let response = emby.as_admin(Method::Get, KEYS, None).await?;
-    let keys: Keys = emby
-        .endpoint()
-        .decode(&response, "the key list could not be read")?;
-    Ok(keys
-        .items
+    emby.endpoint()
+        .decode(&response, "the key list could not be read")
+        .map(|keys: Keys| keys.items)
+}
+
+async fn listed(emby: &Emby, app: &str) -> Result<Vec<Key>, Failure> {
+    Ok(held(emby)
+        .await?
         .into_iter()
         .filter(|key| key.app_name == app && !key.access_token.is_empty())
         .collect())
@@ -78,10 +81,17 @@ pub(super) async fn revoke(emby: &Emby, key: &str) -> Result<(), Failure> {
     if !a_key(key) {
         return Err(emby.misshapen("a key"));
     }
-    let response = emby
-        .as_admin(Method::Delete, &format!("{KEYS}/{key}"), None)
-        .await?;
-    emby.endpoint().expect_success(&response)
+    for tried in 0..seen::TRIES {
+        seen::pause(tried).await;
+        let response = emby
+            .as_admin(Method::Delete, &format!("{KEYS}/{key}"), None)
+            .await?;
+        emby.endpoint().expect_success(&response)?;
+        if !held(emby).await?.iter().any(|one| one.access_token == key) {
+            return Ok(());
+        }
+    }
+    Err(emby.endpoint().refused(seen::NOT_SEEN))
 }
 
 #[derive(Deserialize)]

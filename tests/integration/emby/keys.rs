@@ -101,6 +101,11 @@ async fn a_key_is_proved_by_emby_answering_to_it_alone_and_revoked_by_name() {
         ),
         (Some(Method::Get), "/System/Info", Answer::reply(200, "{}")),
         (Some(Method::Delete), "/Auth/Keys/", Answer::reply(204, "")),
+        (
+            Some(Method::Get),
+            "/Auth/Keys",
+            Answer::reply(200, r#"{"Items":[]}"#),
+        ),
     ]);
     let emby = reader(&fake);
     assert!(emby.answers_to(OURS).await.is_ok());
@@ -125,4 +130,30 @@ async fn a_key_is_proved_by_emby_answering_to_it_alone_and_revoked_by_name() {
         ));
     }
     assert!(silent.requests().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_key_emby_still_lists_is_revoked_again_and_at_last_said() {
+    let still = format!(r#"{{"Items":[{{"AppName":"lemonfiber","AccessToken":"{OURS}"}}]}}"#);
+    for (lists, revoked) in [
+        (
+            vec![
+                Answer::reply(200, still.clone()),
+                Answer::reply(200, r#"{"Items":[]}"#),
+            ],
+            true,
+        ),
+        (vec![Answer::reply(200, still)], false),
+    ] {
+        let fake = Fake::by_route_in_turn(vec![
+            (
+                Method::Post,
+                "/Users/AuthenticateByName",
+                vec![Answer::reply(200, SIGNED_IN)],
+            ),
+            (Method::Delete, "/Auth/Keys/", vec![Answer::reply(204, "")]),
+            (Method::Get, "/Auth/Keys", lists),
+        ]);
+        assert_eq!(reader(&fake).revoke(OURS).await.is_ok(), revoked);
+    }
 }

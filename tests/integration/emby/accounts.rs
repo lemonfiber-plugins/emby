@@ -142,7 +142,9 @@ async fn withdrawing_and_unclaiming_name_the_account_and_send_no_password() {
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
         Answer::reply(204, ""),
+        Answer::reply(200, "[]"),
         Answer::reply(204, ""),
+        Answer::reply(200, r#"{"HasPassword":false}"#),
     ]);
     let emby = reader(&fake);
     assert!(emby.withdraw(MEMBER).await.is_ok());
@@ -862,4 +864,30 @@ async fn an_account_locked_after_wrong_passwords_is_no_answer_and_one_switched_o
         reader(&own).whoever("admin", &a_word(), "phone-0001").await,
         Err(Failure::Unavailable { .. })
     ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_that_stays_or_keeps_its_password_is_said() {
+    let listed = format!(r#"[{{"Id":"{MEMBER}","Name":"bo"}}]"#);
+    let fake = Fake::by_route(vec![
+        (
+            Method::Post,
+            "/Users/AuthenticateByName",
+            Answer::reply(200, SIGNED_IN),
+        ),
+        (
+            Method::Get,
+            "/Users/",
+            Answer::reply(200, r#"{"HasPassword":true}"#),
+        ),
+        (Method::Get, "/Users", Answer::reply(200, listed)),
+        (Method::Post, "/Password", Answer::reply(204, "")),
+        (Method::Delete, "/Users/", Answer::reply(204, "")),
+    ]);
+    for told in [
+        reader(&fake).withdraw(MEMBER).await,
+        reader(&fake).unclaim(MEMBER).await,
+    ] {
+        assert!(told.is_err_and(|why| why.to_string().contains("does not show it")));
+    }
 }

@@ -85,21 +85,23 @@ pub(super) async fn reset(
         return Err(emby.endpoint().refused(NOT_OWED));
     }
     emby.untried(id)?;
-    given(emby, &account, password).await?;
+    given(emby, id, &account, password).await?;
     if owed && !administers {
         policy::rewritten(emby, id, &Edit::Promote).await?;
     }
     Ok(())
 }
 
-/// Have `account` open with `password` alone, every session it had ended, and prove it.
+/// Have `account`, the one `id` names, open with `password` alone, every session it had ended,
+/// and prove it.
 pub(super) async fn given(
     emby: &Emby,
+    id: &str,
     account: &UserResource,
     password: &str,
 ) -> Result<(), Failure> {
-    put_out(emby, &account.id, password).await?;
-    policy::rewritten(emby, &account.id, &Edit::Open).await?;
+    put_out(emby, id, password).await?;
+    policy::rewritten(emby, id, &Edit::Open).await?;
     proved(emby, account, password).await
 }
 
@@ -126,11 +128,8 @@ async fn listed(emby: &Emby, id: &str) -> Result<bool, Failure> {
     Ok(!emby.sessions(id).await?.is_empty())
 }
 
-/// Set the password of the account `id`.
+/// Set the password of the account `id`, one Emby could hold.
 pub(super) async fn worded(emby: &Emby, id: &str, password: &str) -> Result<(), Failure> {
-    if !an_account(id) {
-        return Err(emby.misshapen("an account"));
-    }
     let body = serde_json::json!({ "NewPw": password }).to_string();
     let response = emby
         .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))

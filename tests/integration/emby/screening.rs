@@ -446,10 +446,28 @@ async fn a_picture_emby_no_longer_has_is_none_and_one_it_refuses_is_an_error() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_device_is_signed_out_by_the_id_it_reported() {
-    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
+    let open = |device: &str| Answer::reply(200, format!(r#"[{{"DeviceId":"{device}"}}]"#));
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(204, ""),
+        open("phone-0001"),
+        Answer::reply(204, ""),
+        open("phone-0002"),
+    ]);
     assert!(reader(&fake).sign_out("phone-0001").await.is_ok());
+    let stays = Fake::by_call(vec![
+        (
+            "/Users/AuthenticateByName",
+            None,
+            vec![Answer::reply(200, SIGNED_IN)],
+        ),
+        ("/Devices", None, vec![Answer::reply(204, "")]),
+        ("/Sessions", None, vec![open("phone-0001")]),
+    ]);
+    let told = reader(&stays).sign_out("phone-0001").await;
+    assert!(told.is_err_and(|why| why.to_string().contains("does not show it")));
     assert!(asked(&fake, Method::Delete, "/Devices?Id=phone-0001").is_some());
     let silent = Fake::silent();
     for device in ["12345678", "phone 1"] {

@@ -9,7 +9,7 @@ use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, FiledAt, Furnished, Furnishing};
 use serde::Deserialize;
 
-use super::Emby;
+use super::{seen, Emby};
 
 const LIBRARIES: &str = "/Library/VirtualFolders";
 
@@ -172,7 +172,14 @@ impl Emby {
         let response = self
             .as_admin(Method::Post, LIBRARIES, Some(body.to_string()))
             .await?;
-        self.endpoint().expect_success(&response)
+        self.endpoint().expect_success(&response)?;
+        for looked in 0..seen::TRIES {
+            seen::pause(looked).await;
+            if reads(&self.libraries().await?, folder) {
+                return Ok(());
+            }
+        }
+        Err(self.endpoint().refused(seen::NOT_SEEN))
     }
 }
 

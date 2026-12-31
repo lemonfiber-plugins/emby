@@ -1,8 +1,9 @@
 use async_trait::async_trait;
 
 use super::item::ItemResource;
-use super::{Emby, Family};
+use super::{seen, Emby, Family};
 use crate::shape::{a_device, Account, Item as ItemId};
+use adapter_kit_jellyfin::playing::SESSIONS;
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_adapter_kit::picture;
 use lemonfiber_ports::http::Method;
@@ -130,15 +131,33 @@ impl Screening for Emby {
             return Err(self.misshapen("a device"));
         }
         let asked = form_encoded(&[("Id", device)]);
-        let response = self
-            .as_admin(Method::Delete, &format!("/Devices?{asked}"), None)
-            .await?;
-        self.endpoint().expect_success(&response)
+        for tried in 0..seen::TRIES {
+            seen::pause(tried).await;
+            let response = self
+                .as_admin(Method::Delete, &format!("/Devices?{asked}"), None)
+                .await?;
+            self.endpoint().expect_success(&response)?;
+            let response = self.as_admin(Method::Get, SESSIONS, None).await?;
+            let sessions: Vec<OnDevice> = self
+                .endpoint()
+                .decode(&response, "the media server's sessions could not be read")?;
+            if !sessions.iter().any(|session| session.device == device) {
+                return Ok(());
+            }
+        }
+        Err(self.endpoint().refused(seen::NOT_SEEN))
     }
 
     async fn approve_code(&self, _member: &str, _code: &str) -> Result<bool, Failure> {
         Err(Family::unsupported(NO_CODES))
     }
+}
+
+/// The device a session is open on.
+#[derive(serde::Deserialize)]
+struct OnDevice {
+    #[serde(rename = "DeviceId", default)]
+    device: String,
 }
 
 pub(super) fn picture_path(item: impl std::fmt::Display, which: Picture) -> String {

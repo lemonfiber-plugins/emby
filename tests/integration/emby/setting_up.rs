@@ -203,60 +203,6 @@ async fn a_sign_in_that_opens_no_session_or_names_no_account_is_refused() {
 }
 
 #[tokio::test]
-async fn the_password_is_replaced_signed_in_with_the_one_in_force_and_proved_with_the_new_one() {
-    let replacement = a_word();
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(204, ""),
-        Answer::reply(200, SIGNED_IN.replace("token", "proven")),
-        Answer::reply(500, ""),
-    ]);
-
-    assert!(reader(&fake)
-        .replace_admin_password(&replacement)
-        .await
-        .is_ok());
-
-    assert_eq!(
-        sent(&fake, Method::Post, &format!("/Users/{ADMIN}/Password")),
-        serde_json::json!({ "NewPw": replacement })
-    );
-    let proved = fake
-        .requests()
-        .into_iter()
-        .filter(|asked| asked.url.ends_with("/Users/AuthenticateByName"))
-        .filter_map(|asked| asked.body)
-        .next_back()
-        .unwrap_or_default();
-    assert!(proved.contains(&replacement));
-    assert_eq!(signed_in_to_set_up(&fake), [true, true]);
-    assert_eq!(left_as(&fake).as_deref(), Some("proven"));
-}
-
-#[tokio::test]
-async fn a_replacement_emby_did_not_take_is_refused() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(204, ""),
-        Answer::reply(401, ""),
-    ]);
-    assert!(matches!(
-        reader(&fake).replace_admin_password("new").await,
-        Err(Failure::Refused { detail, .. }) if detail == "Emby did not take the new password at a sign-in"
-    ));
-    assert_eq!(left_as(&fake).as_deref(), Some("token"));
-    let unreachable = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(204, ""),
-        Answer::Silent,
-    ]);
-    assert!(matches!(
-        reader(&unreachable).replace_admin_password("new").await,
-        Err(Failure::Unavailable { .. })
-    ));
-}
-
-#[tokio::test]
 async fn no_replacement_is_tried_without_a_password_or_a_credential() {
     let fake = Fake::silent();
     assert!(matches!(

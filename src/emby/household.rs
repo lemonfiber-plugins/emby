@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::{configured, rating, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
+use super::{configured, rating, seen, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
 use adapter_kit_jellyfin::client::Dialect;
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
@@ -279,20 +279,35 @@ impl Household for Emby {
             return Err(self.misshapen("an account"));
         }
         let body = serde_json::json!({ "ResetPassword": true }).to_string();
-        let response = self
-            .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
-            .await?;
-        self.endpoint().expect_success(&response)
+        let path = format!("/Users/{id}/Password");
+        for tried in 0..seen::TRIES {
+            seen::pause(tried).await;
+            let response = self
+                .as_admin(Method::Post, &path, Some(body.clone()))
+                .await?;
+            self.endpoint().expect_success(&response)?;
+            if !resetting::held(self, id).await?.has_password {
+                return Ok(());
+            }
+        }
+        Err(self.endpoint().refused(seen::NOT_SEEN))
     }
 
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
         if !an_account(id) {
             return Err(self.misshapen("an account"));
         }
-        let response = self
-            .as_admin(Method::Delete, &format!("/Users/{id}"), None)
-            .await?;
-        self.endpoint().expect_success(&response)
+        for tried in 0..seen::TRIES {
+            seen::pause(tried).await;
+            let response = self
+                .as_admin(Method::Delete, &format!("/Users/{id}"), None)
+                .await?;
+            self.endpoint().expect_success(&response)?;
+            if !self.household().await?.iter().any(|one| one.id == id) {
+                return Ok(());
+            }
+        }
+        Err(self.endpoint().refused(seen::NOT_SEEN))
     }
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
@@ -433,7 +448,7 @@ impl Making for Emby {
 
     async fn reset(&self, id: &str, password: &str) -> Result<(), Failure> {
         let account = resetting::held(self, id).await?;
-        resetting::given(self, &account, password).await
+        resetting::given(self, id, &account, password).await
     }
 
     async fn taken_away(&self, id: &str) -> Result<(), Failure> {
