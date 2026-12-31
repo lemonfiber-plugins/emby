@@ -55,7 +55,7 @@ impl Dialect for Speaking {
         shuts_out_at: 4,
         counted_by: CountedBy::Account,
         counts_for: None,
-        forgets_once_taken: false,
+        forgets_once_taken: true,
         at_once: 1,
         shut_for: Duration::from_secs(130),
         rates: &[],
