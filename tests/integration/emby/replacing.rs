@@ -101,7 +101,7 @@ impl Room {
             self.locked_at = 1_800_000_000_000;
         }
         if self.locked_at != 0 {
-            return (403, String::new());
+            return (403, "temporarily locked out".to_owned());
         }
         if !is_right || self.shuts && self.set > 0 {
             return (401, String::new());

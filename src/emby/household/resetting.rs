@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, HoldAside, Household as _, Signed};
+use lemonfiber_ports::service::{ClosedBy, Failure, HoldAside, Household as _, Signed};
 
 use super::policy::{self, Edit};
 use super::{whoever, PolicyResource, UserResource};
@@ -142,9 +142,10 @@ pub(super) async fn worded(emby: &Emby, id: &str, password: &str) -> Result<(), 
 async fn proved(emby: &Emby, account: &UserResource, password: &str) -> Result<(), Failure> {
     for _ in 0..PROOFS {
         match whoever(emby, &account.name, password, PROVING_DEVICE).await {
-            Err(Failure::Unavailable { .. }) => {
+            Err(Failure::Closed { closed, .. }) if closed.by == ClosedBy::Locked => {
                 policy::rewritten(emby, &account.id, &Edit::Unlock).await?;
             }
+            Err(Failure::Closed { .. }) => return opened(emby, account, None).await,
             signed => return opened(emby, account, signed?).await,
         }
     }

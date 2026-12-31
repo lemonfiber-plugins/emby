@@ -252,7 +252,12 @@ impl House {
             account.locked_at = LOCKED_AT;
         }
         if account.is_shut() {
-            return reply(403, "");
+            let said = match (account.locked_at, account.off) {
+                (0, true) => "Your account has been disabled.",
+                (0, false) => "",
+                _ => "Your account has been temporarily locked out.",
+            };
+            return reply(403, said);
         }
         if !account.opens(&password) {
             account.wrong += 1;

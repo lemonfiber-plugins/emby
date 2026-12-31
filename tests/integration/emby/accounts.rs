@@ -4,7 +4,7 @@ use super::{a_word, asked, header, reader, sent, ADMIN, MEMBER, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Failure, Household, Invited, PasswordChanged, PasswordsChanged, Signed, Unrated,
+    ClosedBy, Failure, Household, Invited, PasswordChanged, PasswordsChanged, Signed, Unrated,
 };
 
 const HOUSEHOLD: &str = r#"[
@@ -485,23 +485,14 @@ async fn whoever_signs_in_from_the_device_named_and_answers_the_account_and_its_
 
 #[tokio::test]
 async fn a_refused_sign_in_is_nobody_and_an_unreadable_one_is_refused() {
-    for answers in [
-        vec![Answer::reply(401, "")],
-        vec![
-            Answer::reply(403, ""),
-            Answer::reply(200, SIGNED_IN),
-            Answer::reply(200, HOUSEHOLD),
-        ],
-    ] {
-        let fake = Fake::in_turn(answers);
-        assert_eq!(
-            reader(&fake)
-                .whoever("bo", &a_word(), "phone-0001")
-                .await
-                .ok(),
-            Some(None)
-        );
-    }
+    let fake = Fake::in_turn(vec![Answer::reply(401, "")]);
+    assert_eq!(
+        reader(&fake)
+            .whoever("bo", &a_word(), "phone-0001")
+            .await
+            .ok(),
+        Some(None)
+    );
     let odd = Fake::in_turn(vec![Answer::reply(
         200,
         r#"{"AccessToken":"a/b","User":{"Id":"4f53cda18c2baa0c0354bb5f9a3ecbe5"}}"#,
@@ -831,36 +822,36 @@ async fn an_account_another_provider_signs_in_counts_as_having_a_password() {
 }
 
 #[tokio::test]
-async fn an_account_locked_after_wrong_passwords_is_no_answer_and_one_switched_off_is_nobody() {
-    let answered = |policy: serde_json::Value| {
-        let held = serde_json::json!([{ "Id": MEMBER, "Name": "Bo", "Policy": policy }]);
-        Fake::in_turn(vec![
-            Answer::reply(403, ""),
-            Answer::reply(200, SIGNED_IN),
-            Answer::reply(200, held.to_string()),
-        ])
-    };
-    let locked = answered(serde_json::json!({ "LockedOutDate": 1_800_000_000_000_i64 }));
-    assert!(matches!(
-        reader(&locked).whoever("bo", &a_word(), "phone-0001").await,
-        Err(Failure::Unavailable { .. })
-    ));
-    for policy in [
-        serde_json::json!({ "LockedOutDate": 1_800_000_000_000_i64, "IsDisabled": true }),
-        serde_json::json!({ "LockedOutDate": 0 }),
-        serde_json::json!({ "LockedOutDate": null }),
+async fn an_account_nobody_gets_in_to_is_closed_and_said_by_whom_and_what_opens_it() {
+    for (said, by, opens) in [
+        (
+            "Your account has been temporarily locked out.",
+            ClosedBy::Locked,
+            "wait",
+        ),
+        (
+            "Your account has been disabled. Please contact your administrator.",
+            ClosedBy::SwitchedOff,
+            "An administrator switches it on",
+        ),
+        ("", ClosedBy::NotTold, "If it stays closed"),
     ] {
-        let fake = answered(policy);
-        assert!(matches!(
-            reader(&fake).whoever("bo", &a_word(), "phone-0001").await,
-            Ok(None)
-        ));
+        let fake = Fake::in_turn(vec![Answer::reply(403, said)]);
+        let answered = reader(&fake).whoever("bo", &a_word(), "phone-0001").await;
+        assert!(
+            matches!(&answered, Err(Failure::Closed { closed, .. })
+                if closed.by == by && closed.opens.contains(opens) && closed.until.is_none()),
+            "{said}: {answered:?}"
+        );
+        assert_eq!(fake.requests().len(), 1);
     }
-    let own = Fake::in_turn(vec![Answer::reply(403, ""), Answer::reply(401, "")]);
-    assert!(matches!(
-        reader(&own).whoever("admin", &a_word(), "phone-0001").await,
-        Err(Failure::Unavailable { .. })
-    ));
+}
+
+#[tokio::test]
+async fn no_limit_is_taken_off_where_emby_keeps_none_per_account() {
+    let fake = Fake::silent();
+    assert!(reader(&fake).never_lock(MEMBER).await.is_err());
+    assert!(fake.requests().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

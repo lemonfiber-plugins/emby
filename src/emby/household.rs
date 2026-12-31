@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use super::{configured, rating, seen, Emby, Family, Speaking, SIGNING_IN_HEADER, SIGN_IN};
-use adapter_kit_jellyfin::client::Dialect;
+use adapter_kit_jellyfin::client::{Dialect, SHUT};
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
@@ -45,9 +45,6 @@ const WRITTEN_WITHIN: Duration = Duration::from_secs(1);
 
 const REFUSED: [u16; 2] = [401, 403];
 
-/// What Emby answers for an account that is locked or switched off, whatever the password.
-const SHUT: u16 = 403;
-
 const GONE: u16 = 404;
 
 /// Why no account is given a number of wrong passwords.
@@ -66,6 +63,10 @@ pub(crate) const WITHHELD: &[Reasoned] = &[
     },
     Reasoned {
         operation: source::lock_after::OPERATION,
+        why: NO_NUMBER_PER_ACCOUNT,
+    },
+    Reasoned {
+        operation: source::never_lock::OPERATION,
         why: NO_NUMBER_PER_ACCOUNT,
     },
 ];
@@ -295,6 +296,10 @@ impl Household for Emby {
         Err(Failure::withheld())
     }
 
+    async fn never_lock(&self, _id: &str) -> Result<(), Failure> {
+        Err(Failure::withheld())
+    }
+
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
         resetting::unhold(self, id, aside).await
     }
@@ -518,10 +523,8 @@ pub(super) async fn whoever(
         .headers
         .push((SIGNING_IN_HEADER.to_owned(), Speaking::signing_in(device)));
     let response = emby.endpoint().send(&request).await?;
-    if response.status == SHUT && locked(emby, name).await? {
-        return Err(Failure::Unavailable {
-            service: super::SERVICE.to_owned(),
-        });
+    if response.status == SHUT {
+        return Err(Family::shut(&response.body));
     }
     if REFUSED.contains(&response.status) {
         return Ok(None);
@@ -534,24 +537,6 @@ pub(super) async fn whoever(
         token: signed.token,
     })
     .filter(|signed| an_account(&signed.id) && a_key(&signed.token)))
-}
-
-/// Whether Emby keeps the account `name` locked after wrong passwords, which it answers as
-/// it does an account that is switched off. An administrator Emby lets nobody sign in as is
-/// not told apart from one it locked.
-async fn locked(emby: &Emby, name: &str) -> Result<bool, Failure> {
-    let response = match emby.as_admin(Method::Get, "/Users", None).await {
-        Err(why) if why.is_unauthorised() => return Ok(true),
-        answered => answered?,
-    };
-    let held: Vec<UserResource> = emby
-        .endpoint()
-        .decode(&response, "the household's accounts could not be read")?;
-    Ok(held
-        .into_iter()
-        .filter(|user| user.name.to_lowercase() == name.to_lowercase())
-        .filter_map(|user| user.policy)
-        .any(|policy| policy.locked() && !policy.disabled))
 }
 
 async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failure> {

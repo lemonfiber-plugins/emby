@@ -7,6 +7,7 @@ use std::time::Duration;
 use adapter_kit_jellyfin::client::{Dialect, Server};
 use lemonfiber_adapter_kit::signing::{CountedBy, Limits};
 use lemonfiber_ports::http::Http;
+use lemonfiber_ports::service::ClosedBy;
 use serde::Deserialize;
 
 use crate::credential::Holding;
@@ -81,7 +82,38 @@ impl Dialect for Speaking {
         serde_json::from_str::<PublicInfo>(body)
             .is_ok_and(|info| !info.id.is_empty() && !info.version.is_empty())
     }
+
+    fn closed_by(said: &str) -> ClosedBy {
+        if said.contains(LOCKED_OUT) {
+            ClosedBy::Locked
+        } else if said.contains(SWITCHED_OFF) {
+            ClosedBy::SwitchedOff
+        } else {
+            ClosedBy::NotTold
+        }
+    }
+
+    fn opens(by: ClosedBy) -> &'static str {
+        match by {
+            ClosedBy::Locked => {
+                "Wrong passwords locked the account in Emby. It opens by itself within about two \
+                 minutes: wait, then run this again."
+            }
+            ClosedBy::SwitchedOff => "An administrator switches it on in Emby itself, under Users.",
+            ClosedBy::NotTold => {
+                "If wrong passwords locked the account, it opens by itself within about two \
+                 minutes: wait, then run this again. If it stays closed, an administrator \
+                 switches it on in Emby itself, under Users."
+            }
+        }
+    }
 }
+
+/// What Emby says of an account it locked after wrong passwords.
+const LOCKED_OUT: &str = "temporarily locked out";
+
+/// What Emby says of an account that is switched off, to the right password alone.
+const SWITCHED_OFF: &str = "account has been disabled";
 
 #[derive(Deserialize)]
 struct PublicInfo {
