@@ -132,7 +132,7 @@ async fn a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_l
             "CollectionType": "movies",
             "Paths": [MOVIES],
             "RefreshLibrary": true,
-            "LibraryOptions": { "TypeOptions": [
+            "LibraryOptions": { "EnableRealtimeMonitor": true, "TypeOptions": [
                 {
                     "Type": "Movie",
                     "MetadataFetchers": ["TheMovieDb"],

@@ -2,7 +2,8 @@
 //! exists and no library reads it, and none Emby already holds changed.
 //!
 //! Emby reads a library whose options name no fetcher as one that fetches from nowhere, so
-//! each library is made with the fetchers this Emby has on by default for its kind.
+//! each library is made with the fetchers this Emby has on by default for its kind, and
+//! watched for changes on disk.
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -121,7 +122,7 @@ impl Available {
                 })
             })
             .collect();
-        Some(serde_json::json!({ "TypeOptions": types }))
+        Some(serde_json::json!({ "EnableRealtimeMonitor": true, "TypeOptions": types }))
     }
 }
 
