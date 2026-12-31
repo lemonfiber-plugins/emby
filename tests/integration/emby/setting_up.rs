@@ -1,7 +1,12 @@
 use super::{a_word, asked, emby, reader, sent, ADMIN, SIGNED_IN};
+use std::sync::Arc;
+
 use adapter_kit_jellyfin::client::SETUP_DEVICE;
+use emby_adapter::credential::Upstream;
+use emby_adapter::emby::Emby;
 use lemonfiber_fixtures::http::{Answer, Fake};
-use lemonfiber_ports::http::Method;
+use lemonfiber_fixtures::scratch::Scratch;
+use lemonfiber_ports::http::{Http, Method};
 use lemonfiber_ports::service::{Failure, MediaServer};
 
 const POLICY: &str = r#"{"Id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","Policy":{"IsAdministrator":true,"IsHidden":false}}"#;
@@ -68,7 +73,7 @@ async fn an_answer_that_is_not_the_wizards_own_does_not_say_whether_it_is_done()
     }
 }
 
-fn first_run() -> std::sync::Arc<Fake> {
+fn first_run() -> Arc<Fake> {
     Fake::in_turn(vec![
         Answer::reply(200, r#"{"Name":"bin"}"#),
         Answer::reply(200, "{}"),
@@ -123,6 +128,23 @@ async fn the_first_run_names_the_administrator_turns_port_mapping_off_and_hides_
         Some("token".to_owned())
     );
     assert_eq!(signed_in_to_set_up(&fake), [true]);
+}
+
+#[tokio::test]
+async fn the_first_run_needs_no_credential_written_down() {
+    let dir = Scratch::new("emby-first-run");
+    let fake = first_run();
+    let http: Arc<dyn Http> = fake.clone();
+    let unwritten = Arc::new(Upstream::in_directory(dir.path()));
+    let emby = Emby::new(http, super::BASE, unwritten);
+
+    let made = emby.create_admin("admin", &a_word()).await;
+
+    assert!(made.is_ok(), "{made:?}");
+    assert_eq!(
+        sent(&fake, Method::Post, "/Policy"),
+        serde_json::json!({ "IsAdministrator": true, "IsHidden": true })
+    );
 }
 
 #[tokio::test]
