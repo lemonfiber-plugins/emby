@@ -476,7 +476,7 @@ async fn standing(emby: &Emby, signed: &Signed) -> Result<bool, Failure> {
     Ok(held.id == signed.id && held.stands())
 }
 
-async fn whoever(
+pub(super) async fn whoever(
     emby: &Emby,
     name: &str,
     password: &str,

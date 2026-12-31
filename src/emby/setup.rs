@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 
 use super::household::policy::{rewritten_as, Edit};
+use super::household::whoever;
 use super::{Emby, Family, Opened, SERVICE, SETUP_DEVICE};
 use crate::credential::Credential;
 use lemonfiber_ports::http::Method;
@@ -15,6 +16,8 @@ const REMOTE_ACCESS: &str = "/Startup/RemoteAccess";
 const COMPLETE: &str = "/Startup/Complete";
 
 const WIZARD_DONE: u16 = 401;
+
+const NOT_SIGNED_IN: &str = "Emby did not sign in the administrator it was just set up with";
 
 /// The language the wizard asks about, which its own answer holds while it waits.
 const LANGUAGE: &str = "UICulture";
@@ -71,14 +74,22 @@ async fn created(emby: &Emby, name: &str, password: &str) -> Result<(), Failure>
             .await?;
         emby.endpoint().expect_success(&response)?;
     }
-    let made = Credential {
-        username: name.to_owned(),
-        password: password.to_owned(),
-    };
-    let session = emby.server.signed_in(&made, SETUP_DEVICE).await?;
+    let session = first_session(emby, name, password).await?;
     let hidden = rewritten_as(emby, &session, &Edit::Hide).await;
     left(emby, &session).await;
     hidden
+}
+
+/// The session the administrator just made opens, before lemonfiber has written the credential
+/// down that names it.
+async fn first_session(emby: &Emby, name: &str, password: &str) -> Result<Opened, Failure> {
+    let signed = whoever(emby, name, password, SETUP_DEVICE).await?;
+    signed
+        .map(|signed| Opened {
+            token: signed.token,
+            user: signed.id,
+        })
+        .ok_or_else(|| emby.endpoint().refused(NOT_SIGNED_IN))
 }
 
 async fn replaced(emby: &Emby, replacement: &str) -> Result<(), Failure> {
