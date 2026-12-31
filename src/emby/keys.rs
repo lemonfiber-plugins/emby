@@ -62,9 +62,9 @@ pub(super) async fn mint(emby: &Emby, app: &str) -> Result<String, Failure> {
         .collect();
     match (new.pop(), new.is_empty()) {
         (Some(key), true) => Ok(key),
-        _ => Err(emby.endpoint().refused(&format!(
-            "a key was minted as {app} and the key list does not show exactly one new one"
-        ))),
+        _ => Err(emby
+            .endpoint()
+            .refused_itself("a key was minted and the key list does not show exactly one new one")),
     }
 }
 

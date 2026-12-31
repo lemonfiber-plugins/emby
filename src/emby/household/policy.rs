@@ -93,7 +93,7 @@ pub(in super::super) async fn rewritten(
         });
     done.map_err(|why| {
         if administered {
-            emby.endpoint().refused(&format!("{STILL_ON}: {why}"))
+            emby.endpoint().refused_after(STILL_ON, &why)
         } else {
             why
         }
