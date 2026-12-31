@@ -1,0 +1,22 @@
+name: probe-put-out
+on:
+  push:
+    branches: ["probe/put-out-*"]
+permissions:
+  contents: read
+jobs:
+  admin:
+    name: ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ["emby"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          SERVER: ${{ matrix.server }}
+        run: python3 -u probe/put_out.py 100
