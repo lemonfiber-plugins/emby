@@ -16,7 +16,7 @@ use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Locks, Member,
     NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
     Signed, Unrated,
 };
@@ -46,6 +46,10 @@ const REFUSED: [u16; 2] = [401, 403];
 const SHUT: u16 = 403;
 
 const GONE: u16 = 404;
+
+/// Why no account is given a number of wrong passwords.
+const NO_NUMBER_PER_ACCOUNT: &str = "Emby locks an account after wrong passwords by a rule of its \
+     own, and keeps no number per account";
 
 /// Why no account is given a password that is none.
 const NO_PASSWORD: &str = "no password was given for the account";
@@ -138,6 +142,7 @@ impl UserResource {
             name: self.name,
             claimed,
             tells_password: true,
+            locks: Some(Locks::OwnRule),
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -266,31 +271,12 @@ impl Household for Emby {
         resetting::reset(self, id, password, owed).await
     }
 
+    async fn lock_after(&self, _id: &str, _wrong: u32) -> Result<(), Failure> {
+        Err(Family::unsupported(NO_NUMBER_PER_ACCOUNT))
+    }
+
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
         resetting::unhold(self, id, aside).await
-    }
-
-    async fn claim(&self, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
-        claim(self, name, password, device).await
-    }
-
-    async fn unclaim(&self, id: &str) -> Result<(), Failure> {
-        if !an_account(id) {
-            return Err(self.misshapen("an account"));
-        }
-        let body = serde_json::json!({ "ResetPassword": true }).to_string();
-        let path = format!("/Users/{id}/Password");
-        for tried in 0..seen::TRIES {
-            seen::pause(tried).await;
-            let response = self
-                .as_admin(Method::Post, &path, Some(body.clone()))
-                .await?;
-            self.endpoint().expect_success(&response)?;
-            if !resetting::held(self, id).await?.has_password {
-                return Ok(());
-            }
-        }
-        Err(self.endpoint().refused(seen::NOT_SEEN))
     }
 
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
@@ -546,30 +532,6 @@ async fn locked(emby: &Emby, name: &str) -> Result<bool, Failure> {
         .filter(|user| user.name.to_lowercase() == name.to_lowercase())
         .filter_map(|user| user.policy)
         .any(|policy| policy.locked() && !policy.disabled))
-}
-
-async fn claim(emby: &Emby, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
-    let unclaimed = String::new();
-    let Some(signed) = whoever(emby, name, &unclaimed, device).await? else {
-        return Ok(false);
-    };
-    let body = serde_json::json!({ "NewPw": password }).to_string();
-    let changing = Family::carried(
-        &emby.request(
-            Method::Post,
-            &format!("/Users/{}/Password", signed.id),
-            Some(body),
-        ),
-        &signed.token,
-    );
-    let response = emby.endpoint().send(&changing).await?;
-    emby.endpoint().expect_success(&response)?;
-    let leaving = Family::carried(
-        &emby.request(Method::Post, "/Sessions/Logout", None),
-        &signed.token,
-    );
-    let _ = emby.endpoint().send(&leaving).await;
-    Ok(true)
 }
 
 async fn when_invited(emby: &Emby, since: Instant) -> Result<Vec<Invited>, Failure> {

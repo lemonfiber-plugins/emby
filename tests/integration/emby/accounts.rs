@@ -138,22 +138,14 @@ async fn an_invitation_emby_answers_unreadably_is_refused() {
 }
 
 #[tokio::test]
-async fn withdrawing_and_unclaiming_name_the_account_and_send_no_password() {
+async fn withdrawing_names_the_account() {
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
         Answer::reply(204, ""),
         Answer::reply(200, "[]"),
-        Answer::reply(204, ""),
-        Answer::reply(200, r#"{"HasPassword":false}"#),
     ]);
-    let emby = reader(&fake);
-    assert!(emby.withdraw(MEMBER).await.is_ok());
-    assert!(emby.unclaim(MEMBER).await.is_ok());
+    assert!(reader(&fake).withdraw(MEMBER).await.is_ok());
     assert!(asked(&fake, Method::Delete, &format!("/Users/{MEMBER}")).is_some());
-    assert_eq!(
-        sent(&fake, Method::Post, &format!("/Users/{MEMBER}/Password")),
-        serde_json::json!({ "ResetPassword": true })
-    );
 }
 
 #[tokio::test]
@@ -163,10 +155,6 @@ async fn an_account_that_is_no_id_is_refused_before_emby_is_asked() {
     for id in ["", "../Users", "8"] {
         assert!(matches!(
             emby.withdraw(id).await,
-            Err(Failure::Refused { .. })
-        ));
-        assert!(matches!(
-            emby.unclaim(id).await,
             Err(Failure::Refused { .. })
         ));
     }
@@ -405,6 +393,62 @@ async fn when_somebody_was_last_there_is_the_later_of_their_last_sign_in_and_the
 }
 
 #[tokio::test]
+async fn a_change_behind_two_hundred_newer_entries_is_read_all_the_same() {
+    let newer: Vec<(u64, &str, &str, Option<&str>)> = (0..200)
+        .map(|nth| {
+            (
+                1_000 - nth,
+                "user.authenticated",
+                "2026-08-30T10:00:00Z",
+                Some("1"),
+            )
+        })
+        .collect();
+    let pages = || {
+        let mut pages: Vec<String> = newer.chunks(100).map(log_page).collect();
+        pages.push(log_page(&[(
+            7,
+            "user.passwordchanged",
+            "2026-08-28T09:00:00Z",
+            Some("4"),
+        )]));
+        pages
+    };
+    let invited = reader(&logging(pages()))
+        .when_invited(FIRST_OF_AUGUST)
+        .await;
+    assert!(invited.is_ok_and(|invited| invited.iter().any(|entry| entry.member == OTHER)));
+
+    let changed = reader(&logging(pages()))
+        .passwords_changed(FIRST_OF_AUGUST)
+        .await;
+    assert!(changed.is_ok_and(|read| {
+        !read.reaches_back && read.changed.iter().any(|one| one.member == OTHER)
+    }));
+}
+
+#[tokio::test]
+async fn when_somebody_was_last_there_is_the_later_of_their_last_sign_in_and_their_last_use() {
+    let (early, late) = ("2026-08-01T00:00:00Z", "2026-08-02T00:00:00Z");
+    for (used, signed_in) in [(early, late), (late, early)] {
+        let held = serde_json::json!([{
+            "Id": MEMBER, "Name": "ana", "LastActivityDate": used, "LastLoginDate": signed_in,
+        }]);
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, held.to_string()),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter()
+                .map(|member| (member.last_seen, member.last_signed_in))
+                .collect::<Vec<_>>(),
+            [(moment(late), moment(signed_in))]
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_account_emby_recorded_and_cannot_name_fails_the_read() {
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
@@ -573,53 +617,6 @@ async fn standing_emby_answers_unreadably_is_refused() {
     assert!(reader(&sessions).standing(&member_signed()).await.is_err());
     let user = standing_fake(ITS_SESSION, Answer::reply(200, "not json"));
     assert!(reader(&user).standing(&member_signed()).await.is_err());
-}
-
-#[tokio::test]
-async fn claiming_signs_in_with_no_password_sets_the_first_one_and_leaves() {
-    let first = a_word();
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, signed_in_as_member()),
-        Answer::reply(204, ""),
-        Answer::Silent,
-    ]);
-    assert_eq!(
-        reader(&fake)
-            .claim("bo", &first, "conformance-claim")
-            .await
-            .ok(),
-        Some(true)
-    );
-    assert_eq!(
-        sent(&fake, Method::Post, "/Users/AuthenticateByName"),
-        serde_json::json!({ "Username": "bo", "Pw": "" })
-    );
-    assert_eq!(
-        sent(&fake, Method::Post, &format!("/Users/{MEMBER}/Password")),
-        serde_json::json!({ "NewPw": first })
-    );
-    assert!(asked(&fake, Method::Post, "/Sessions/Logout").is_some());
-}
-
-#[tokio::test]
-async fn an_account_already_claimed_is_not_claimed_again_and_a_refused_password_is_an_error() {
-    let first = a_word();
-    let claimed = Fake::in_turn(vec![Answer::reply(401, "")]);
-    assert_eq!(
-        reader(&claimed)
-            .claim("bo", &first, "conformance-claim")
-            .await
-            .ok(),
-        Some(false)
-    );
-    let refused = Fake::in_turn(vec![
-        Answer::reply(200, signed_in_as_member()),
-        Answer::reply(400, ""),
-    ]);
-    assert!(reader(&refused)
-        .claim("bo", &first, "conformance-claim")
-        .await
-        .is_err());
 }
 
 #[tokio::test]
@@ -867,7 +864,7 @@ async fn an_account_locked_after_wrong_passwords_is_no_answer_and_one_switched_o
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_account_that_stays_or_keeps_its_password_is_said() {
+async fn an_account_that_stays_is_said() {
     let listed = format!(r#"[{{"Id":"{MEMBER}","Name":"bo"}}]"#);
     let fake = Fake::by_route(vec![
         (
@@ -875,19 +872,9 @@ async fn an_account_that_stays_or_keeps_its_password_is_said() {
             "/Users/AuthenticateByName",
             Answer::reply(200, SIGNED_IN),
         ),
-        (
-            Method::Get,
-            "/Users/",
-            Answer::reply(200, r#"{"HasPassword":true}"#),
-        ),
         (Method::Get, "/Users", Answer::reply(200, listed)),
-        (Method::Post, "/Password", Answer::reply(204, "")),
         (Method::Delete, "/Users/", Answer::reply(204, "")),
     ]);
-    for told in [
-        reader(&fake).withdraw(MEMBER).await,
-        reader(&fake).unclaim(MEMBER).await,
-    ] {
-        assert!(told.is_err_and(|why| why.to_string().contains("does not show it")));
-    }
+    let told = reader(&fake).withdraw(MEMBER).await;
+    assert!(told.is_err_and(|why| why.to_string().contains("does not show it")));
 }
